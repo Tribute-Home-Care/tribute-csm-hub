@@ -830,6 +830,71 @@
     if (d > cad - 14) return 'soon';
     return 'ok';
   }
+  /* ── SHORT-HOUR IS NOT THE SAME MISS ──────────────────────────────
+     Courtney, 2 Dec: "for truly short-hour clients, once a quarter is fine,
+     but if they miss a short-hour visit I don't think it's the end of the
+     world per se. Sometimes they're a day a week and they just get missed.
+     Or they can do a Zoom call with family."
+
+     Measured against the live caseload the same day: of the NINE clients
+     with a visit overdue, SEVEN are short-hour and NONE are high tier. So
+     the single signal that tells a CSM "you are behind on visits" was 78%
+     the thing she had just called not urgent, which is how a list stops
+     being read.
+
+     This changes no cadence. 109 of 243 trackable clients are short-hour
+     and every one of them already sits on the 90-day default, which IS
+     quarterly -- the number was right, it had simply never been decided.
+     What changes is how the miss READS: amber, and below the real ones,
+     rather than red and above them.
+
+     Deliberately narrow in two ways. It needs the cadence to actually be
+     quarterly or longer, so a CSM who tightens a short-hour client to 30
+     days has made a choice and gets told when it slips. And 'never' is
+     untouched: no visit on record is a hole in the record, not a missed
+     quarter, and 37 of the 74 blanks are short-hour -- softening those
+     would hide the very backfill that has to happen before Maryland can
+     read anything. */
+  const SHORT_HOUR = 'short';
+  function isShortHour(c) { return String((c && c.weeklyHours) || '') === SHORT_HOUR; }
+  /* WHICH STATE A CLIENT IS IN, from V1's own map rather than a second
+     list of market names kept in step by hand. Both are top-level consts
+     in a classic script, so they are global LEXICAL bindings and never
+     window properties: they have to be named bare, behind typeof. */
+  function clientState(c) {
+    try {
+      const m = String((c && c.market) || '').trim();
+      if (m && typeof PULSE_MKT_STATE !== 'undefined' && PULSE_MKT_STATE[m]) return PULSE_MKT_STATE[m];
+      if (typeof PULSE_HUB_STATE !== 'undefined') {
+        const h = (A().app && A().app.selectedHub) || A().selectedHub;
+        if (h && PULSE_HUB_STATE[h]) return PULSE_HUB_STATE[h];
+      }
+    } catch (e) {}
+    return '';
+  }
+  /* MARYLAND IS EXEMPT FROM THE EXEMPTION. Andrew, 2 Dec: "for Maryland it
+     doesn't matter if they are short hour or not." Maryland is regulated --
+     initial visit, nursing assessment on cadence, annual, reassessment --
+     and a missed visit there is a compliance finding whatever the hours
+     are. Courtney said the same thing from the other side in the meeting:
+     "Maryland is just more regulated, so they have to do visits at a
+     certain cadence."
+
+     An unknown state does NOT soften. Showing a miss in red when it could
+     have been amber costs a glance; hiding a regulated Maryland miss
+     because a market string did not parse costs an audit. */
+  function shortHourQuarterly(c) {
+    if (!isShortHour(c)) return false;
+    if (c.freq === 'NA' || (parseInt(c.freq) || 90) < 90) return false;
+    return clientState(c) !== 'MD' && clientState(c) !== '';
+  }
+  /* The cadence on a client record, and whether anybody chose it. Every
+     client in the live data is on 90: the override has existed for months
+     and has been used zero times, which is the opposite of the worry. */
+  const CAD_DEFAULT = 90;
+  function cadenceOf(c) { return c.freq === 'NA' ? null : (parseInt(c.freq) || CAD_DEFAULT); }
+  function cadenceChanged(c) { const n = cadenceOf(c); return n !== null && n !== CAD_DEFAULT; }
+
   function rowsFor(key, cid) {
     try {
       return (A().fn.get(key) || []).filter(function (x) { return x.clientId === cid; })
@@ -902,7 +967,19 @@
     }
     const vs = visitSt(c), ts = tpSt(c), cs = ciSt(c);
     if (vs === 'never') return { tone: 'bad', text: 'No visit on record', rank: 1 };
-    if (vs === 'overdue') return { tone: 'bad', text: 'Visit overdue ' + plural(daysSince(c.lastVisit) - (parseInt(c.freq) || 90), 'day'), rank: 2 };
+    if (vs === 'overdue') {
+      const by = daysSince(c.lastVisit) - (parseInt(c.freq) || 90);
+      /* Rank 5 on purpose. It shares the watch band with a care
+         conversation overdue, which onWatch() and the Home buckets already
+         read as "notable, not urgent". A brand new rank would have fallen
+         through to the 'week' bucket and read as something DUE rather than
+         something missed, which is a different and wrong claim. */
+      if (shortHourQuarterly(c)) {
+        return { tone: 'warn', rank: 5,
+                 text: 'Quarterly visit overdue ' + plural(by, 'day') + ' \u00b7 short-hour' };
+      }
+      return { tone: 'bad', text: 'Visit overdue ' + plural(by, 'day'), rank: 2 };
+    }
     if (ts === 'overdue') return { tone: 'bad', text: 'Touchpoint overdue ' + plural(daysSince(lastOf('touchpoints', c.id)) - ((A().tpCadence || {})[c.tier] || 30), 'day'), rank: 3 };
     if (ts === 'never') return { tone: 'warn', text: 'No touchpoint on record', rank: 4 };
     if (cs === 'overdue') return { tone: 'warn', text: 'Care conversation overdue', rank: 5 };
@@ -3097,6 +3174,12 @@
   const TEAM_COLS = [
     ['clients', 'Clients'], ['action', 'Needs action'], ['high', 'High need'],
     ['late', 'Checklist late'], ['s30', 'In first 30'], ['over', 'Overdue'],
+    /* HER ASK, 2 Dec: "if someone puts everyone at 45 days, I can talk to
+       them as to why. I'm actually not worried about not enough. I'm
+       worried about them going too much." Nothing on this page showed what
+       cadence anybody had chosen, so the conversation she wanted to have
+       had no number behind it. */
+    ['cad', 'Cadence changed'],
     ['one21', 'Raised in 1:1'], ['logged', 'Logged contacts 30d'],
     ['autoc', 'Auto-captured 30d'], ['comp', 'Visit compliance']
   ];
@@ -3217,6 +3300,10 @@
       const fOne21 = cl.filter(function (c) {
         return c.pulseAck && c.pulseAck.state === 'aware_1to1';
       });
+      /* Off the 90-day default, either way. Tighter is the one she is
+         watching for, but a client stretched to 180 is just as much a
+         decision somebody made and just as worth seeing. */
+      const fCad = cl.filter(cadenceChanged);
       const fAction = cl.filter(function (c) {
         if (pulseLevel(c) === 'red') return true;
         const d = ago(c.lastVisit);
@@ -3256,6 +3343,10 @@
                   the client, so this counts what is waiting for their next
                   one-to-one. */
                one21: fOne21.length, _one21: fOne21,
+               cad: fCad.length, _cad: fCad,
+               /* Tighter than the default, counted separately: it is the
+                  half of the number she actually asked about. */
+               cadTight: fCad.filter(function (c) { return cadenceOf(c) < CAD_DEFAULT; }).length,
                _late: lateClients(p.id, cl),
                comp: comp };
     });
@@ -3293,7 +3384,9 @@
         return '<td class="rd-tm-n ' + tone + '">' + r.comp + '%</td>';
       }
       const v = r[k];
-      const tone = (k === 'over' && v) ? 'bad' : (k === 'high' && v) ? 'warn' : '';
+      const tone = (k === 'over' && v) ? 'bad'
+                 : (k === 'high' && v) ? 'warn'
+                 : (k === 'cad' && r.cadTight) ? 'warn' : '';
       /* A COUNT YOU CAN OPEN. Only where there is a list to open and
          something in it: a zero opens nothing, and the touch columns count
          rows rather than clients, so there is no list of people behind
@@ -3338,6 +3431,25 @@
                '" data-teamwho="' + v[0] + '">' + esc(v[1]) + '</button>';
       }).join('') + '</div>' +
       tbl(rows, TEAM_COLS) +
+      /* THE EMPTY STATE IS THE FINDING. Every client in the live data sits
+         on the 90-day default: the override has been there for months and
+         has been used zero times, including on all 34 high-tier clients.
+         A column of noughts with no explanation reads as a broken column,
+         and the one thing a manager must not conclude from this page is
+         that nobody has looked. So it says which it is. */
+      (function () {
+        const n = rows.reduce(function (a, r) { return a + (r.cad || 0); }, 0);
+        const t = rows.reduce(function (a, r) { return a + (r.cadTight || 0); }, 0);
+        if (!n) {
+          return '<p class="rd-tm-note"><strong>Cadence changed is nought across the team.</strong> ' +
+            'Every client is on the ' + CAD_DEFAULT + '-day default, high need included. That is the ' +
+            'default standing, not a decision anybody has made per client \u2014 the control is on the ' +
+            'client record and has not been used.</p>';
+        }
+        return '<p class="rd-tm-note">Cadence changed counts clients moved off the ' + CAD_DEFAULT +
+          '-day default' + (t ? ', ' + plural(t, 'of them') + ' to something tighter' : '') +
+          '. Open the number to see who, and which way.</p>';
+      })() +
       '<p class="rd-tm-note">Needs action counts a red Pulse flag or an overdue visit. ' +
       'A touchpoint that is overdue only on someone else\u2019s caseload cannot be read from ' +
       'here, so this is a floor rather than the number on their own Home.</p>' +
@@ -3358,7 +3470,8 @@
        manager reading a row should not lose the row to read the list. */
     const TM_LABEL = { clients: 'clients', high: 'high need', over: 'with a visit overdue',
                        late: 'with a milestone past its day', s30: 'in their first 30 days',
-                       one21: 'waiting for a 1:1', action: 'needing action' };
+                       one21: 'waiting for a 1:1', action: 'needing action',
+                       cad: 'on a cadence somebody changed' };
     const panelFor = function (pid, k) {
       const row = rows.concat(csps).filter(function (r) { return r.p.id === pid; })[0];
       if (!row) return '';
@@ -3368,11 +3481,18 @@
           plural(list.length, 'client') + ' ' + esc(TM_LABEL[k] || k) +
           '<button type="button" class="rd-link" data-tmclose="1">Close</button></div>' +
         '<ul class="rd-tm-pl">' + list.map(function (c) {
-          const ex = exceptionFor(c);
+          /* On the cadence list the exception is not what you opened it to
+             read. The chosen cadence is, and which way it moved. */
+          const n = cadenceOf(c);
+          const said = (k === 'cad' && n !== null)
+            ? 'Every ' + plural(n, 'day') + ' \u00b7 ' +
+              (n < CAD_DEFAULT ? 'tighter than the ' + CAD_DEFAULT + '-day default'
+                               : 'longer than the ' + CAD_DEFAULT + '-day default')
+            : (function () { const ex = exceptionFor(c); return ex ? ex.text : ''; })();
           return '<li><span class="rd-tm-pn">' + esc(c.name) + '</span>' +
             (c.tier ? '<span class="rd-tier ' + esc(String(c.tier).toLowerCase()) + '">' +
               esc(c.tier) + '</span>' : '') +
-            (ex ? '<span class="rd-tm-pw">' + esc(ex.text) + '</span>' : '') + '</li>';
+            (said ? '<span class="rd-tm-pw">' + esc(said) + '</span>' : '') + '</li>';
         }).join('') + '</ul></div>';
     };
     $$('[data-tmcell]', host).forEach(function (b) {
@@ -3859,7 +3979,9 @@
       '<div class="rd-cad-h" style="text-align:right;">Next due</div>' +
       row('Last visit', vs, lastV,
           c.freq === 'NA' ? 'No visit cadence set'
-            : (vs === 'overdue' ? 'Overdue' : nextVisit(c) ? 'Next due ' + fmtShort(nextVisit(c)) : '')) +
+            : (vs === 'overdue'
+                 ? (shortHourQuarterly(c) ? 'Overdue \u00b7 quarterly, short-hour' : 'Overdue')
+                 : nextVisit(c) ? 'Next due ' + fmtShort(nextVisit(c)) : '')) +
       row('Touchpoint', ts, lastT ? fmtShort(lastT) + ' · ' + plural(daysSince(lastT), 'day') + ' ago' : '',
           'Every ' + plural(tpCad, 'day') + (c.tier ? ' · ' + esc(c.tier) + ' need' : '')) +
       row('Care conversation', cs, lastC ? fmtShort(lastC) + ' · ' + plural(daysSince(lastC), 'day') + ' ago' : '',
