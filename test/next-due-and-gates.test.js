@@ -19,7 +19,7 @@ const CHR = fs.readFileSync(path.join(__dirname, '../v2/v2-chrome.js'), 'utf8');
    title attribute on the tab where it did render. */
 ok('the three cadences each keep their own name', /function dueClocks\(c\) \{/.test(RD));
 ok('...all three of them',
-   /add\('Visit', parseInt\(c\.freq\) \|\| 90, c\.lastVisit, nextVisit\(c\)\)/.test(RD) &&
+   /add\('Visit', effCad\(c\), c\.lastVisit, nextVisit\(c\)\)/.test(RD) &&
    /add\('Touchpoint', \(app\.tpCadence \|\| \{\}\)\[c\.tier\] \|\| 30/.test(RD) &&
    /add\('Care conversation', \(app\.ciCadence \|\| \{\}\)\[c\.tier\] \|\| 180/.test(RD));
 ok('the soonest one that is still ahead wins', /function nextDueDetail\(c\) \{/.test(RD));
@@ -38,8 +38,14 @@ ok('...and tells the three kinds of nothing apart',
 ok('...and the clock name is styled to read as a sub-label', /\.rd-clt-due \{/.test(CSS));
 /* The visit date must be V1's own, or two pages would name different days for
    the same visit. */
+/* Still V1's nextDue, and still only one copy of the date arithmetic.
+   What changed on 2 Dec is the cadence handed to it: high tier is seen
+   every 45 days, and that rule lives in the layer because index.html is
+   not ours to change. V1 is given the number, not taught the rule. */
 ok('the visit date comes from V1’s nextDue, not a second copy',
-   /function nextVisit\(c\) \{[\s\S]{0,120}fn\.nextDue\(c\.lastVisit, c\.freq\)/.test(RD));
+   /function nextVisit\(c\) \{[\s\S]{0,260}fn\.nextDue\(c\.lastVisit, cad\)/.test(RD));
+ok('...with the derived cadence handed in, rather than the raw field',
+   /const cad = effCad\(c\);[\s\S]{0,120}fn\.nextDue\(c\.lastVisit, cad\)/.test(RD));
 
 // ── 2. the sort that had no column ────────────────────────────────────────
 ok('Start of care is a column now', /\['start', 'Start of care'\]/.test(RD));

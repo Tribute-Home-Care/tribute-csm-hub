@@ -3532,6 +3532,13 @@ input.ob-cb:disabled { opacity: .5; cursor: not-allowed; }
 .rd-cad dd { color: var(--ink); min-width: 0; }
 .rd-cad dd.rd-cad-due { color: var(--ink-2); white-space: nowrap; text-align: right; }
 .rd-cads > :nth-last-child(-n+3) { border-bottom: 0; }
+/* The visit cadence, said under the row it governs. .rd-cad uses
+   display:contents, so anything dropped between two rows lands in ONE
+   cell of the three-column grid unless it is told to span them. */
+.rd-cad-why {
+  grid-column: 1 / -1; padding: 0 10px 8px 0; font-size: 11.5px;
+  color: var(--ink-3); border-bottom: 1px solid var(--row-line);
+}
 
 /* The three simpler lists: zebra and the standard line, nothing else. */
 .rd-next-row { border-bottom: 1px solid var(--row-line); }

@@ -207,9 +207,28 @@ ok('...and not through window, which does not carry them',
 /* getOv is a const declared INSIDE renderTeamOverview, so nothing outside
    can reach it. Its rule is written out rather than pretended at. */
 ok('the overdue rule is reproduced, since V1 keeps it as a local',
-   /return c\.freq !== 'NA' && \(d === null \|\| d > \(parseInt\(c\.freq\) \|\| 90\)\);/.test(CODE));
-ok('...and it matches the rule in index.html',
+   /return c\.freq !== 'NA' && \(d === null \|\| d > effCad\(c\)\);/.test(CODE));
+/* THE TWO RULES NOW DIFFER ON PURPOSE, AND ONLY IN ONE DIRECTION.
+   Until 2 Dec this asserted that the layer's overdue test was character
+   for character V1's, because two definitions of one number is how the
+   Hub came to show "In Onboarding 3" above a column reading 4.
+
+   High tier at 45 days (Courtney, 2 Dec) is a rule V1 does not have and
+   cannot be given: index.html is not ours to change. So effCad() equals
+   V1's rule for every client EXCEPT a high-tier one with no CSM
+   override, where it is stricter.
+
+   That is safe only because nothing in V2 still renders V1's copy. V1
+   computes it in getOv (renderTeamOverview) and renderVCadence, and the
+   layer replaces the team page wholesale while the Visit Log page has no
+   route in V2 at all -- there is no showPage('visits'). If either of
+   those ever surfaces again, the two numbers will contradict each other
+   on screen and this comment is the reason why. */
+ok('...and V1 still holds the pre-tier rule, which nothing in V2 renders',
    /return c\.freq!=='NA'&&\(d===null\|\|d>\(parseInt\(c\.freq\)\|\|90\)\);/.test(HUB));
+ok('...with no route to the V1 page that would show it',
+   !/showPage\('visits'/.test(HUB) ||
+   !fs.readFileSync(path.join(__dirname, '../v2/index.html'), 'utf8').includes("showPage('visits'"));
 ok('self is excluded, as V1 already excludes it',
    /p\.id !== \(me && me\.id\)/.test(CODE));
 /* daysAgo returns 0 for care starting today, so (daysAgo || 999) <= 30

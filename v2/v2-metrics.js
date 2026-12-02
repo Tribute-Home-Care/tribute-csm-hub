@@ -112,7 +112,16 @@
           .sort(function (x, y) { return new Date(y.date) - new Date(x.date); })[0];
         var ciRef = (lastCI && lastCI.date) || c.startDate || null;
         var ciDays = ciRef ? daysAgo(ciRef) : null;
-        var nd = nextDue(c.lastVisit, c.freq);
+        /* ONE CADENCE RULE, ASKED FOR RATHER THAN RESTATED. High tier
+           is seen every 45 days unless a CSM has chosen otherwise, and
+           that rule lives in redesign.js. Recomputing it here is how
+           this page would come to call a client overdue that the client
+           page calls on track. The fallback is the old behaviour, for
+           the case where the layer has not loaded. */
+        var cad = (window.TributeRedesign && window.TributeRedesign.effCad)
+          ? window.TributeRedesign.effCad(c)
+          : (c.freq === 'NA' ? null : (parseInt(c.freq, 10) || 90));
+        var nd = (cad === null) ? null : nextDue(c.lastVisit, cad);
         out.push({
           cid: c.vivId || c.id, name: c.name || '', tier: c.tier || null,
           market: pr.market || '', csm: c.csm || pr.name, profileId: pr.id,

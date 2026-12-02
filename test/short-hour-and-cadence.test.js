@@ -26,8 +26,11 @@ ok('short-hour is read from the field that is actually populated',
    /function isShortHour\(c\) \{ return String\(\(c && c\.weeklyHours\) \|\| ''\) === SHORT_HOUR; \}/.test(SRC));
 /* The cadence has to BE quarterly. A CSM who tightens a short-hour client
    to 30 days has made a decision, and a decision that slips is news. */
+/* Against the EFFECTIVE cadence, not the raw field: a high-tier
+   short-hour client is on 45 from 2 Dec, and must not be softened on the
+   strength of a 90 that no longer applies to them. */
 ok('...and only counts when the cadence is quarterly or longer',
-   /if \(c\.freq === 'NA' \|\| \(parseInt\(c\.freq\) \|\| 90\) < 90\) return false;/.test(SRC));
+   /if \(c\.freq === 'NA' \|\| effCad\(c\) < 90\) return false;/.test(SRC));
 
 /* ANDREW, 2 Dec: "For Maryland, it doesn't matter if they are short hour
    or not." Maryland is regulated; a missed visit is a compliance finding

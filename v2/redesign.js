@@ -766,7 +766,7 @@
       if (since === null) return;
       out.push({ what: what, days: cadence - since, date: date });
     };
-    if (c.freq !== 'NA') add('Visit', parseInt(c.freq) || 90, c.lastVisit, nextVisit(c));
+    if (c.freq !== 'NA') add('Visit', effCad(c), c.lastVisit, nextVisit(c));
     const tpL = lastOf('touchpoints', c.id);
     add('Touchpoint', (app.tpCadence || {})[c.tier] || 30, tpL,
         dueOn(tpL, (app.tpCadence || {})[c.tier] || 30));
@@ -823,7 +823,7 @@
 
   function visitSt(c) {
     if (c.freq === 'NA') return 'none';
-    const cad = parseInt(c.freq) || 90;
+    const cad = effCad(c);
     const d = daysSince(c.lastVisit);
     if (d === null) return 'never';
     if (d > cad) return 'overdue';
@@ -885,7 +885,7 @@
      because a market string did not parse costs an audit. */
   function shortHourQuarterly(c) {
     if (!isShortHour(c)) return false;
-    if (c.freq === 'NA' || (parseInt(c.freq) || 90) < 90) return false;
+    if (c.freq === 'NA' || effCad(c) < 90) return false;
     return clientState(c) !== 'MD' && clientState(c) !== '';
   }
   /* The cadence on a client record, and whether anybody chose it. Every
@@ -894,6 +894,43 @@
   const CAD_DEFAULT = 90;
   function cadenceOf(c) { return c.freq === 'NA' ? null : (parseInt(c.freq) || CAD_DEFAULT); }
   function cadenceChanged(c) { const n = cadenceOf(c); return n !== null && n !== CAD_DEFAULT; }
+  /* ── HIGH TIER IS SEEN EVERY 45 DAYS ──────────────────────────────
+     Courtney, 2 Dec: "it will automatically set to a 90-day cadence
+     unless the CSM feels like they're higher touch, and we've taught it
+     that if it's higher touch it's going to send them to a 45-day
+     cadence, the AI is going to do it itself... if they move them to a
+     high tier they immediately go to a 45-day cadence." She said it in a
+     meeting as a description of something already live. It was not: tier
+     drove the touchpoint and care-conversation clocks and had never
+     touched the visit clock, and all 34 high-tier clients sat on 90.
+
+     DERIVED, NOT WRITTEN. The obvious build is to stamp freq = 45 onto
+     every high-tier client, and it is the wrong one: the Cadence changed
+     column exists so she can see who CHOSE a tighter cadence, and
+     writing 45 onto 34 records would fill that column with the system's
+     own decisions on day one and make the thing she asked for useless.
+     So the rule is computed and the record is left alone, which is also
+     how Maryland already works (cadEff over cadOverride).
+
+     A CSM's own choice beats the rule, which is the override Courtney
+     asked to keep. Because everybody currently sits on the untouched
+     90-day default, "chose it" has to mean "moved off 90" -- a CSM who
+     deliberately sets a high-tier client BACK to 90 is indistinguishable
+     from one who never looked, and the honest reading of an untouched
+     field is that nobody looked. */
+  const TIER_HIGH_CAD = 45;
+  function effCad(c) {
+    if (!c || c.freq === 'NA') return null;
+    if (cadenceChanged(c)) return cadenceOf(c);          // a person decided
+    return c.tier === 'High' ? TIER_HIGH_CAD : CAD_DEFAULT;
+  }
+  /* Whether the number above came from the tier or from a person, for
+     anywhere that has room to say so. */
+  function cadSource(c) {
+    if (!c || c.freq === 'NA') return 'none';
+    if (cadenceChanged(c)) return 'csm';
+    return c.tier === 'High' ? 'tier' : 'default';
+  }
 
   function rowsFor(key, cid) {
     try {
@@ -919,7 +956,14 @@
     return 'ok';
   }
   function nextVisit(c) {
-    try { const d = A().fn.nextDue(c.lastVisit, c.freq); return d ? d.toISOString().slice(0, 10) : null; }
+    try {
+      /* V1's nextDue takes the cadence as an argument, so the derived one
+         goes in and V1 is not asked to know about the rule. */
+      const cad = effCad(c);
+      if (cad === null) return null;
+      const d = A().fn.nextDue(c.lastVisit, cad);
+      return d ? d.toISOString().slice(0, 10) : null;
+    }
     catch (e) { return null; }
   }
 
@@ -968,7 +1012,7 @@
     const vs = visitSt(c), ts = tpSt(c), cs = ciSt(c);
     if (vs === 'never') return { tone: 'bad', text: 'No visit on record', rank: 1 };
     if (vs === 'overdue') {
-      const by = daysSince(c.lastVisit) - (parseInt(c.freq) || 90);
+      const by = daysSince(c.lastVisit) - effCad(c);
       /* Rank 5 on purpose. It shares the watch band with a care
          conversation overdue, which onWatch() and the Home buckets already
          read as "notable, not urgent". A brand new rank would have fallen
@@ -3217,7 +3261,7 @@
     const ov = function (pid) {
       return (getCl('clients', pid) || []).filter(function (c) {
         const d = ago(c.lastVisit);
-        return c.freq !== 'NA' && (d === null || d > (parseInt(c.freq) || 90));
+        return c.freq !== 'NA' && (d === null || d > effCad(c));
       });
     };
     let pool = [];
@@ -3307,7 +3351,7 @@
       const fAction = cl.filter(function (c) {
         if (pulseLevel(c) === 'red') return true;
         const d = ago(c.lastVisit);
-        return c.freq !== 'NA' && (d === null || d > (parseInt(c.freq) || 90));
+        return c.freq !== 'NA' && (d === null || d > effCad(c));
       });
       return { p: p, clients: cl.length, _clients: cl,
                high: fHigh.length, _high: fHigh,
@@ -3982,6 +4026,14 @@
             : (vs === 'overdue'
                  ? (shortHourQuarterly(c) ? 'Overdue \u00b7 quarterly, short-hour' : 'Overdue')
                  : nextVisit(c) ? 'Next due ' + fmtShort(nextVisit(c)) : '')) +
+      /* The visit cadence used to be the one clock on this card that did
+         not say what it was measured against, which was survivable while
+         it was 90 for everybody and is not now that the tier can move it. */
+      (c.freq === 'NA' ? '' :
+        '<div class="rd-cad-why">Visit cadence: every ' + plural(effCad(c), 'day') +
+        (cadSource(c) === 'tier' ? ' \u00b7 set by High need'
+         : cadSource(c) === 'csm' ? ' \u00b7 set by a CSM, overriding the ' + CAD_DEFAULT + '-day rule'
+         : ' \u00b7 the standard') + '</div>') +
       row('Touchpoint', ts, lastT ? fmtShort(lastT) + ' · ' + plural(daysSince(lastT), 'day') + ' ago' : '',
           'Every ' + plural(tpCad, 'day') + (c.tier ? ' · ' + esc(c.tier) + ' need' : '')) +
       row('Care conversation', cs, lastC ? fmtShort(lastC) + ' · ' + plural(daysSince(lastC), 'day') + ' ago' : '',
@@ -4541,7 +4593,12 @@
 
     out += '<details class="rd-more"' + (_showAdmin ? ' open' : '') + '><summary>Hub details</summary>' +
       '<dl class="rd-kvs">' +
-      kv('Tier', c.tier) + kv('Visit cadence', c.freq === 'NA' ? 'None' : (c.freq || 90) + ' days') +
+      kv('Tier', c.tier) + kv('Visit cadence', (function () {
+        const n = effCad(c);
+        if (n === null) return 'None';
+        const src = cadSource(c);
+        return n + ' days' + (src === 'tier' ? ' \u00b7 high need' : src === 'csm' ? ' \u00b7 set by a CSM' : '');
+      })()) +
       kv('Weekly hours', c.weeklyHours) + kv('Birthday', c.birthday ? fmtShort(c.birthday) : '') +
       kv('Communication preferences', c.comm) +
       kv('Rates', c.rateHistory) + kv('Notes', c.notes) +
@@ -5197,7 +5254,7 @@
 
     const over = cl.filter(function (c) {
       const d = daysSince(c.lastVisit);
-      return c.freq !== 'NA' && (d === null || d > (parseInt(c.freq) || 90));
+      return c.freq !== 'NA' && (d === null || d > effCad(c));
     });
 
     // Touchpoints in the last thirty days, split by who wrote them.
@@ -7503,6 +7560,13 @@
 
   window.TributeRedesign = {
     perf: perf,
+    /* THE CADENCE RULE, EXPORTED. v2-metrics.js computes visitOverdue for
+       Courtney's KSF page off c.freq, which would have gone on saying 90
+       for a high-tier client the client page had already moved to 45. Two
+       numbers for one question is the fault this layer exists to stop, so
+       there is one function and the other file asks it. */
+    effCad: effCad,
+    cadSource: cadSource,
     select: function (cid) { if (_selected !== cid) selectClient(cid); },
     deselect: function () { if (_selected) deselectClient(); },
     // v2-onboarding.js calls this after a proof is saved or a tick removed,
