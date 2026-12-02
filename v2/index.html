@@ -1754,12 +1754,25 @@ const PROFILES=[
   {id:'emily',name:'Emily Willson',role:'CSM',initials:'EW',color:'#0F8F6B',hub:'MA',market:'Massachusetts'},
   {id:'tracy',name:'Tracy DuBois',role:'CSM',initials:'TD',color:'#C2710C',hub:'MA',market:'Massachusetts'},
   {id:'sam',name:'Sam Noren',role:'CSP',initials:'SN',color:'#E25309',hub:'MA',market:'Massachusetts',isCSC:true,ltcPrimary:true},
+  // Takes Massachusetts long-term care insurance off Sam from January,
+  // trained on the Hub rather than the old way (Courtney, 2 Dec).
+  // ltcPrimary ALONE, not isCSC: isCSC is a Client Solutions Partner and
+  // carries far more than LTC with it -- every client in the hub, the
+  // manager treatment, and removal from the CSM lists. She is a
+  // Scheduling Partner doing LTC, so she gets LTC and nothing else,
+  // which is also exactly the scope Courtney set.
+  {id:'haley',name:'Haley MacBain',role:'Scheduling Partner',initials:'HM',color:'#334155',hub:'MA',market:'Massachusetts',ltcPrimary:true},
   {id:'chelsea',name:'Chelsea Hancock',role:'Massachusetts Market Director',initials:'CH',color:'#6B4E9E',hub:'MA',market:'Massachusetts',isDirector:true},
   // ─── MARYLAND ──────────────────────────────────────────────────────
   {id:'jada',name:'Jada Tiglao',role:'Senior CSM · Manager',initials:'JT',color:'#92580B',hub:'MD',market:'Maryland',isManager:true},
   {id:'bronwyn',name:'Bronwyn Carmel',role:'CSM',initials:'BC',color:'#0F6E56',hub:'MD',market:'Maryland'},
   {id:'tina',name:'Tina Merklinger',role:'CSM',initials:'TM',color:'#8A1A57',hub:'MD',market:'Maryland'},
-  {id:'kristen',name:'Kristen Mayhew',role:'CSM',initials:'KM',color:'#2C5689',hub:'MD',market:'Maryland'},
+  // ltcPrimary added 2 Dec: Courtney is giving her Maryland long-term care
+  // insurance while Michelle is out and until a Scheduling Partner is
+  // hired. _ltcOwnsMarket() needs ltcPrimary, isCSC or isManager, and a
+  // plain CSM has none of them -- so without this she would have sat in
+  // the training unable to open the thing being taught.
+  {id:'kristen',name:'Kristen Mayhew',role:'CSM',initials:'KM',color:'#2C5689',hub:'MD',market:'Maryland',ltcPrimary:true},
   {id:'rachel',name:'Rachel Kruger',role:'Maryland Market Director',initials:'RK',color:'#0E7490',hub:'MD',market:'Maryland',isDirector:true},
   {id:'michelle',name:'Michelle Hejduk',role:'CSP',initials:'MH',color:'#C8362B',hub:'MD',market:'Maryland',isCSC:true},
   // ─── CHICAGO ───────────────────────────────────────────────────────
@@ -2072,7 +2085,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-02T14:51';
+const HUB_BUILD='2026-12-02T15:24';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
