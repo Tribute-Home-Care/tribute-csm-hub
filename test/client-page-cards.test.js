@@ -131,7 +131,7 @@ ok('...so the Summary does not say it twice',
 /* Every other exception still earns its place: it carries a date the header
    does not. Dropping all of them would hide an overdue visit. */
 ok('...and a cadence exception is still reported',
-   /if \(visitWindowCovers\(c\)\) return \{ tone: 'bad', text: 'No visit on record', rank: 1 \};/.test(RD));
+   /if \(visitWindowCovers\(c\)\) return \{ tone: 'bad', kind: 'visit', text: 'No visit on record', rank: 1 \};/.test(RD));
 /* needsAction drives the badge and the Clients tabs off the same function, so
    the flag must not change what counts -- only what the Summary prints. */
 ok('...and what counts as needing action is unchanged',

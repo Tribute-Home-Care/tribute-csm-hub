@@ -4013,3 +4013,19 @@ input.ob-cb:disabled { opacity: .5; cursor: not-allowed; }
 
 /* A coverage note V1 already considers stale: the age is the point, not decoration. */
 .rd-ws-quiet.rd-cov-stale { color: var(--warn); }
+
+/* What sorting a cadence row actually commits you to. A state is not an
+   event: "nothing needed" on an overdue visit would read as forever. */
+.rd-cm-f {
+  padding: 7px 12px 2px; font-size: 11px; line-height: 1.45;
+  color: var(--muted); border-top: 1px solid var(--line); margin-top: 4px;
+}
+
+/* A tile that leaves the Hub. Same box, and it must not pick up the link
+   colour or underline the three numbers inside it. */
+.rd-attn-card.rd-attn-out { text-decoration: none; color: inherit; }
+.rd-attn-card.rd-attn-out .rd-attn-s::after { content: " \2197"; }
+
+/* The arithmetic under the coverage progress bar: how many of the red rows
+   are actually a confirmation rather than a blank page. */
+.rd-cov-base { font-size: 11.5px; line-height: 1.5; color: var(--muted); margin: 6px 0 0; }

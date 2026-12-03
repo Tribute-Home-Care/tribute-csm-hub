@@ -90,6 +90,31 @@
           stale: stale, was: a.forHeadline || a.forReason || ''
         };
       })
+      /* AND THE CADENCE ROWS, since 3 Dec. Sort used to exist only on Pulse
+         flags, so this panel only ever had to read c.pulseAck. A visit,
+         touchpoint or care conversation sorted off Today's list writes to
+         the shared document instead, and if it did not appear here the
+         footer's promise ("Sort an item and it moves to Following up")
+         would be false for exactly the rows Julia and Emily asked to be
+         able to sort.
+
+         redesign.js hands them over already filtered: an ack whose date has
+         moved, or which has passed thirty days, is not live and is not in
+         this list. Nothing here needs to know that rule.
+
+         They are never stale in this panel's sense. Stale means the Pulse
+         flag changed under an acknowledgement; a cadence ack that no longer
+         describes the world simply stops being returned. */
+      .concat((function () {
+        try {
+          var R = window.TributeRedesign;
+          if (!R || !R.rowAcksLive) return [];
+          return R.rowAcksLive().map(function (a) {
+            return { id: a.id, name: a.name, state: a.state, note: '', by: a.by, at: a.at,
+                     stale: false, was: a.was, kind: a.kind };
+          });
+        } catch (e) { return []; }
+      })())
       .sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); });
   }
 
@@ -111,7 +136,12 @@
     var others = STATES.filter(function (s) { return s[0] !== r.state; });
     var tip = [r.note, r.was, r.stale ? 'The Pulse flag has changed since you sorted this.' : '']
       .filter(Boolean).join(' — ');
-    return '<div class="fup-card' + (r.stale ? ' stale' : '') + '" draggable="true" data-id="' + esc(r.id) + '"' +
+    /* The kind rides on the card and on every action, because Reopen and the
+       bucket buttons have to know which of the two stores to write to. A
+       cadence card dropped into another column without it would be written
+       to c.pulseAck, which it does not have. */
+    var kd = r.kind ? ' data-kind="' + esc(r.kind) + '"' : '';
+    return '<div class="fup-card' + (r.stale ? ' stale' : '') + '" draggable="true" data-id="' + esc(r.id) + '"' + kd +
       (tip ? ' title="' + esc(tip) + '"' : '') + '>' +
       '<button type="button" class="fup-name" data-open="' + esc(r.id) + '">' + esc(r.name) + '</button>' +
       '<span class="fup-what">' + esc(r.note || r.was || '') + '</span>' +
@@ -119,10 +149,10 @@
       (r.stale ? '<span class="fup-flag" aria-label="The Pulse flag has changed since you sorted this">!</span>' : '') +
       '<div class="fup-acts">' +
         others.map(function (s) {
-          return '<button type="button" class="fup-act" data-move="' + esc(r.id) + '" data-state="' + s[0] + '">' +
+          return '<button type="button" class="fup-act" data-move="' + esc(r.id) + '"' + kd + ' data-state="' + s[0] + '">' +
             esc(s[1]) + '</button>';
         }).join('') +
-        '<button type="button" class="fup-act drop" data-clear="' + esc(r.id) + '">Reopen</button>' +
+        '<button type="button" class="fup-act drop" data-clear="' + esc(r.id) + '"' + kd + '>Reopen</button>' +
       '</div>' +
     '</div>';
   }
@@ -149,7 +179,24 @@
   // which is right when you are deciding at the client record and wrong when
   // you are tidying a board. forReason/forHeadline are carried over: this is
   // a change of stance on the same flag, not an acknowledgement of a new one.
-  function move(id, state) {
+  function move(id, state, kind) {
+    /* A cadence row lives in the shared document, not on the client. There is
+       no flag underneath it to carry forward, so reopening deletes the ack
+       outright and the row simply returns to Today's list. */
+    if (kind) {
+      try {
+        var R = window.TributeRedesign;
+        if (!R) return;
+        if (state === null) R.clearRowAck(id, kind);
+        else {
+          var c0 = ((window.TributeApp && TributeApp.fn.get('clients')) || [])
+            .filter(function (x) { return x.id === id; })[0];
+          if (c0 && R.setRowAckState) R.setRowAckState(c0, kind, state);
+        }
+      } catch (e) {}
+      paint();
+      return;
+    }
     var pid = (typeof _pulseAckProfile === 'function') ? _pulseAckProfile(id) : null;
     if (!pid) return;
     var cl = ((DATA.profiles || {})[pid] || {}).clients || [];
@@ -189,8 +236,8 @@
       var t = ev.target.closest('[data-open],[data-move],[data-clear]');
       if (!t || !sec.contains(t)) return;
       if (t.dataset.open) return openClient(t.dataset.open);
-      if (t.dataset.clear) return move(t.dataset.clear, null);
-      if (t.dataset.move) return move(t.dataset.move, t.dataset.state);
+      if (t.dataset.clear) return move(t.dataset.clear, null, t.dataset.kind || '');
+      if (t.dataset.move) return move(t.dataset.move, t.dataset.state, t.dataset.kind || '');
     });
     // Drag is the "if possible" half of the ask. Everything it does is also
     // on a button, so nothing here is the only way to reach a bucket.
@@ -225,7 +272,9 @@
       col.classList.remove('over');
       var id = held;
       try { id = ev.dataTransfer.getData('text/plain') || held; } catch (e) {}
-      if (id) move(id, col.dataset.state);
+      var dk = '';
+      try { var dc = sec.querySelector('.fup-card[data-id="' + id + '"]'); dk = (dc && dc.dataset.kind) || ''; } catch (e) {}
+      if (id) move(id, col.dataset.state, dk);
     });
   }
 
@@ -242,7 +291,7 @@
       sec.className = 'rd-sec';
       sec.id = 'rd-s-fup';
       sec.innerHTML = '<div class="rd-sec-h"><h3>Following up</h3>' +
-        '<span class="lede">What you have sorted out of Client Pulse</span></div>' +
+        '<span class="lede">What you have sorted off Today\u2019s list</span></div>' +
         '<div id="fup-body"></div>';
       // Under Needs attention: these are the ones already triaged, so they sit
       // below what has not been.

@@ -1095,6 +1095,96 @@
     return t.replace(/^./, function (m) { return m.toUpperCase(); });
   }
 
+  /* ── SORTING A ROW THAT IS NOT A PULSE FLAG ───────────────────────────
+     Asked for four times on 3 Dec. Julia twice ("the visit, no visit
+     recorded stuff, that's just not accurate, I just want to clear that",
+     and "that button stopped working"), Emily once about a coverage flag
+     she could not clear, and Courtney naming the gap exactly: "for the
+     safety issues it has sort, but the other ones don't have sort. They all
+     should be able to be sorted."
+
+     Why only Pulse flags had it: Sort writes setPulseAck, which lives on
+     c.pulseAck and binds to the Pulse flag it was made against. A cadence
+     row has no Pulse record, so there was nothing to write.
+
+     THE PART THAT NEEDED A DECISION. A Pulse flag is an EVENT: it happened,
+     you dealt with it, it is done, and pulseAck's forReason/forLevel binding
+     brings it back if a different flag is raised. A cadence exception is a
+     STATE: it persists and it gets worse. "Nothing needed" on an overdue
+     visit, taken literally and forever, hides a compliance gap, and in
+     Maryland that is the gap an auditor asks about.
+
+     So a sorted cadence row comes back when either of two things is true:
+
+       1. THE FACT MOVED. The ack records the date the row was measured
+          against (the last visit, the last touchpoint, the last care
+          conversation). When that date changes, somebody has been, and an
+          ack made about the old state no longer describes anything. This is
+          the same shape as pulseAck's forReason and mdResolved's event key:
+          bind to the thing, not to the client.
+
+       2. THIRTY DAYS PASSED. Which is the honest treatment of a state: a
+          visit still overdue a month after you set it aside is worth
+          raising again, and thirty days is roughly how often these are
+          looked at anyway. It is a re-raise, not a nag.
+
+     Deliberately NOT included: the Viv status rows (kind 'status'), which
+     are not work a CSM can sort, and the open-visit rows, which belong to
+     the Scheduling Partner and are not the CSM's to clear. */
+  const ROW_ACK_DAYS = 30;
+  const ROW_ACK_KINDS = { visit: 1, touchpoint: 1, careconvo: 1 };
+  function rowFact(c, kind) {
+    if (kind === 'visit') return String((c && c.lastVisit) || '');
+    if (kind === 'touchpoint') return String(lastOf('touchpoints', c.id) || '');
+    if (kind === 'careconvo') return String(lastOf('checkins', c.id) || '');
+    return '';
+  }
+  function rowAcks() {
+    try { return ((A().data || {}).shared || {}).rowAck || {}; } catch (e) { return {}; }
+  }
+  function rowAckKey(cid, kind) { return String(cid) + '|' + String(kind); }
+  /* Returns the ack only while it still describes the world. An ack whose
+     fact has moved, or which has aged out, is not deleted here: a read path
+     that writes is a read path that fights the save queue. It simply stops
+     counting, and setRowAck overwrites it next time. */
+  function rowAckFor(c, kind) {
+    if (!c || !ROW_ACK_KINDS[kind]) return null;
+    const a = rowAcks()[rowAckKey(c.id, kind)];
+    if (!a || !a.state) return null;
+    if (String(a.forFact || '') !== rowFact(c, kind)) return null;
+    const age = daysSince(String(a.at || '').slice(0, 10));
+    if (age === null || age > ROW_ACK_DAYS) return null;
+    return a;
+  }
+  function setRowAck(c, kind, state) {
+    try {
+      if (roRefuse()) return;
+      if (!c || !ROW_ACK_KINDS[kind]) return;
+      const d = A().data;
+      d.shared = d.shared || {};
+      d.shared.rowAck = d.shared.rowAck || {};
+      if (!state) delete d.shared.rowAck[rowAckKey(c.id, kind)];
+      else d.shared.rowAck[rowAckKey(c.id, kind)] = {
+        state: state, kind: kind,
+        by: (A().profile || {}).name || '', at: new Date().toISOString(),
+        forFact: rowFact(c, kind),
+        // What it said at the time, for the Following up line and so the
+        // record still reads sensibly after the wording changes.
+        forText: String(((exceptionFor(c) || {}).text) || '')
+      };
+      if (typeof window.queueSave === 'function') window.queueSave();
+      if (typeof showToast === 'function') {
+        showToast(state ? ('Marked: ' + (ROW_ACK_LABEL[state] || state)) : 'Back on the list.');
+      }
+      try { _todayKey = ''; renderToday(); } catch (e) {}
+      try { _attnKey = ''; renderAttention(); } catch (e) {}
+      try { renderTrackerList(); } catch (e) {}
+      try { if (window.TributeFollowUps) TributeFollowUps.paint(); } catch (e) {}
+    } catch (e) {}
+  }
+  const ROW_ACK_LABEL = { aware_working: 'Working on it', aware_1to1: 'Raising in the 1:1',
+                          aware_none: 'Nothing needed' };
+
   function exceptionFor(c) {
     const vst = String(c.vivStatus || '').toLowerCase();
     if (vst && vst !== 'active') {
@@ -1109,17 +1199,17 @@
          'Being set up in Viv' for this client. One is enough." The flag is
          carried here rather than inferred from rank 0 at the other end, so
          adding a rank later cannot silently un-say it. */
-      return { tone: 'bad', isStatus: true,
+      return { tone: 'bad', isStatus: true, kind: 'status',
                text: label + (c.vivDischarged ? ' · ' + fmtShort(c.vivDischarged) : ''), rank: 0 };
     }
     const vs = visitSt(c), ts = tpSt(c), cs = ciSt(c);
     if (vs === 'never') {
-      if (visitWindowCovers(c)) return { tone: 'bad', text: 'No visit on record', rank: 1 };
+      if (visitWindowCovers(c)) return { tone: 'bad', kind: 'visit', text: 'No visit on record', rank: 1 };
       /* Same rank, same tone, same place on the list: this is still work,
          and demoting it would hide exactly the backfill Maryland needs
          before it can read anything. Only the claim is corrected. */
       const w = vivWindowStart();
-      return { tone: 'bad', rank: 1,
+      return { tone: 'bad', rank: 1, kind: 'visit',
                text: 'No visit recorded since ' + fmtShort(w) };
     }
     if (vs === 'overdue') {
@@ -1130,17 +1220,17 @@
          through to the 'week' bucket and read as something DUE rather than
          something missed, which is a different and wrong claim. */
       if (shortHourQuarterly(c)) {
-        return { tone: 'warn', rank: 5,
+        return { tone: 'warn', rank: 5, kind: 'visit',
                  text: 'Quarterly visit overdue ' + plural(by, 'day') + ' \u00b7 short-hour' };
       }
-      return { tone: 'bad', text: 'Visit overdue ' + plural(by, 'day'), rank: 2 };
+      return { tone: 'bad', kind: 'visit', text: 'Visit overdue ' + plural(by, 'day'), rank: 2 };
     }
-    if (ts === 'overdue') return { tone: 'bad', text: 'Touchpoint overdue ' + plural(daysSince(lastOf('touchpoints', c.id)) - ((A().tpCadence || {})[c.tier] || 30), 'day'), rank: 3 };
-    if (ts === 'never') return { tone: 'warn', text: 'No touchpoint on record', rank: 4 };
-    if (cs === 'overdue') return { tone: 'warn', text: 'Care conversation overdue', rank: 5 };
-    if (vs === 'soon') return { tone: 'warn', text: 'Visit due ' + fmtShort(nextVisit(c)), rank: 6 };
-    if (ts === 'soon') return { tone: 'warn', text: 'Touchpoint due soon', rank: 7 };
-    if (cs === 'soon') return { tone: 'warn', text: 'Care conversation due soon', rank: 8 };
+    if (ts === 'overdue') return { tone: 'bad', kind: 'touchpoint', text: 'Touchpoint overdue ' + plural(daysSince(lastOf('touchpoints', c.id)) - ((A().tpCadence || {})[c.tier] || 30), 'day'), rank: 3 };
+    if (ts === 'never') return { tone: 'warn', kind: 'touchpoint', text: 'No touchpoint on record', rank: 4 };
+    if (cs === 'overdue') return { tone: 'warn', kind: 'careconvo', text: 'Care conversation overdue', rank: 5 };
+    if (vs === 'soon') return { tone: 'warn', kind: 'visit', text: 'Visit due ' + fmtShort(nextVisit(c)), rank: 6 };
+    if (ts === 'soon') return { tone: 'warn', kind: 'touchpoint', text: 'Touchpoint due soon', rank: 7 };
+    if (cs === 'soon') return { tone: 'warn', kind: 'careconvo', text: 'Care conversation due soon', rank: 8 };
     return null;
   }
 
@@ -1750,13 +1840,22 @@
   ];
   function openSortMenu(btn) {
     const cid = btn.getAttribute('data-sortbtn') || '';
+    const kind = btn.getAttribute('data-sortkind') || '';
     const m = popEl();
-    m.innerHTML = '<div class="rd-cm-h">Sort this flag</div>' +
+    /* A cadence row says how long sorting it lasts. "Nothing needed" on an
+       overdue visit reads as forever otherwise, and it is not: it comes back
+       when somebody visits, or in thirty days, whichever is first. Saying so
+       on the menu is cheaper than explaining it after somebody finds out. */
+    m.innerHTML = '<div class="rd-cm-h">Sort this ' + (kind ? 'off the list' : 'flag') + '</div>' +
       SORT_STATES.map(function (st) {
         return '<button type="button" class="rd-cm-i" role="menuitem" data-sort-set="' +
-          esc(st[0]) + '" data-sort-cid="' + esc(cid) + '">' +
+          esc(st[0]) + '" data-sort-cid="' + esc(cid) + '" data-sort-kind="' + esc(kind) + '">' +
           '<span><b>' + esc(st[1]) + '</b><small>' + esc(st[2]) + '</small></span></button>';
-      }).join('');
+      }).join('') +
+      (kind ? '<div class="rd-cm-f">Comes back when the ' +
+              (kind === 'visit' ? 'visit happens' : kind === 'touchpoint' ? 'touchpoint happens'
+                                                  : 'care conversation happens') +
+              ', or in ' + ROW_ACK_DAYS + ' days.</div>' : '');
     m.hidden = false;
     const r = btn.getBoundingClientRect();
     const w = m.offsetWidth || 260;
@@ -1778,7 +1877,14 @@
        is left undefined, which is right at the client record and wrong here:
        sorting a row on Today's list is a triage gesture, and a blocking
        prompt in the middle of it is how the gesture stops being used. */
-    try { if (window.setPulseAck) setPulseAck(pick.getAttribute('data-sort-cid'), pick.getAttribute('data-sort-set'), ''); }
+    const _cid = pick.getAttribute('data-sort-cid');
+    const _kind = pick.getAttribute('data-sort-kind') || '';
+    if (_kind) {
+      const _c = (A().fn.get('clients') || []).filter(function (x) { return x.id === _cid; })[0];
+      if (_c) setRowAck(_c, _kind, pick.getAttribute('data-sort-set'));
+      return;                                   // setRowAck repaints
+    }
+    try { if (window.setPulseAck) setPulseAck(_cid, pick.getAttribute('data-sort-set'), ''); }
     catch (err) {}
     renderToday();
   });
@@ -3273,6 +3379,120 @@
       return ((A().fn.get('clients') || []).filter(function (c) { return c.vivId === cid; })[0] || {}).id || '';
     } catch (e) { return ''; }
   }
+  /* ── THE COVERAGE LIST SAID "NEEDED" ABOUT EVERY CLIENT ───────────────
+     Courtney, 3 Dec: "see how it says like needed all right here, down the
+     side? I kind of want that to go away... I just would like to see if we
+     could pull a one-time for all the clients, like a coverage plan so it
+     lives there, and then Emily could go back in and edit it, but not start
+     from total scratch. I don't want them to have to go through 30 clients
+     and do this when we first roll it out."
+
+     The baseline she is asking for already exists. covPrefill() builds one
+     from the care team, the family contact and the current Pulse headline,
+     and _covFill() drops it into the form. What was missing is that it only
+     runs when a CSM opens that client, so the LIST still called every one of
+     them "Needed" in red, and the page read as thirty jobs rather than
+     thirty confirmations.
+
+     WHAT THIS DOES NOT DO: write those notes. Bulk-saving a machine-built
+     note under a CSM's name would make the Coverage page say a human had
+     written something they had never seen, and a covering CSM reads this
+     page during a handover precisely because they do not know the client.
+     That is the one place a confident wrong answer does damage. So the
+     baseline is shown as what it is, a starting point, and becomes a real
+     note the moment somebody opens it and saves.
+
+     It also keeps "Needed" honest: it stays red for the clients where even
+     the baseline comes back empty, which is a much shorter list and the one
+     actually worth working.
+
+     Courtney on the review marker: Andrew asked whether these should be
+     flagged as unreviewed and she said "when we come on fresh, no" -- so
+     this does not stamp a warning on every row. It changes a red Needed to
+     a quiet Starting point and says what is in it. */
+  function covBaseline(c) {
+    try {
+      if (typeof window.covPrefill !== 'function') return null;
+      const pre = window.covPrefill(c) || {};
+      const has = [];
+      if (pre.cg) has.push('caregivers');
+      if (pre.fam) has.push('family contact');
+      if (pre.concerns) has.push('what Pulse is flagging');
+      return has.length ? { has: has, pre: pre } : null;
+    } catch (e) { return null; }
+  }
+  const COV_DEC = 'rdCovDone';
+  const COV_RED = 'Needed';
+  function decorateCoverage() {
+    const host = document.getElementById('cov-summary');
+    if (!host) return;
+    const cl = (function () { try { return A().fn.get('clients') || []; } catch (e) { return []; } })();
+    if (!cl.length) return;
+    let drafted = 0, needed = 0;
+    Array.prototype.forEach.call(host.children, function (row) {
+      const pill = row.querySelector && row.querySelector('span:last-child');
+      if (!pill) return;
+      /* WHICH ROWS THIS IS ABOUT: the ones with no note saved. V1 draws those
+         with a red "Needed" pill, and a row an earlier pass already relabelled
+         is still one of them. Reading the pill TEXT alone was wrong: after the
+         first pass it says "Starting point", so the second pass counted none
+         of them and removed the line underneath the progress bar it had just
+         written. The marker is what makes this idempotent. */
+      const mine = pill.dataset[COV_DEC] === '1';
+      if (String(pill.textContent).trim() !== COV_RED && !mine) return;
+      /* The id comes off the row's own handler rather than from the order of
+         the list, so a re-render between reading and decorating cannot put
+         one client's baseline on another client's row. */
+      const m = (row.getAttribute('onclick') || '').match(/value='([^']+)'/);
+      if (!m) return;
+      const c = cl.filter(function (x) { return x.id === m[1]; })[0];
+      if (!c) return;
+      const base = covBaseline(c);
+      if (!base) {
+        needed++;
+        // Pulse can arrive and leave between passes. A row that no longer has
+        // a baseline goes back to saying so rather than keeping a stale label.
+        if (mine) {
+          delete pill.dataset[COV_DEC];
+          pill.textContent = COV_RED;
+          pill.style.background = '#F8E5E2';
+          pill.style.color = '#C8362B';
+          const s0 = row.querySelector('div > div:last-child');
+          if (s0) s0.textContent = s0.textContent.replace(/Open it to confirm .*$/, 'No note yet');
+        }
+        return;
+      }
+      drafted++;
+      if (mine) return;                                  // already relabelled
+      pill.dataset[COV_DEC] = '1';
+      pill.textContent = 'Starting point';
+      pill.style.background = 'var(--surface-2, #F1EEE8)';
+      pill.style.color = 'var(--muted, #6B6358)';
+      const sub = row.querySelector('div > div:last-child');
+      if (sub && /No note yet/.test(sub.textContent)) {
+        sub.textContent = sub.textContent.replace('No note yet',
+          'Open it to confirm ' + base.has.join(', '));
+      }
+    });
+    /* And one line of arithmetic under the progress bar, because "3 of 42
+       ready" with 39 of them in red is the number she objected to. */
+    const prog = document.getElementById('cov-progress');
+    if (!prog) return;
+    let note = prog.querySelector('.rd-cov-base');
+    const txt = drafted
+      ? drafted + (drafted === 1 ? ' client has' : ' clients have') +
+        ' a starting point ready to confirm' +
+        (needed ? ', ' + needed + ' need writing from scratch' : '') + '.'
+      : '';
+    if (!txt) { if (note) note.remove(); return; }
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'rd-cov-base';
+      prog.appendChild(note);
+    }
+    if (note.textContent !== txt) note.textContent = txt;
+  }
+
   function mdActionsHtml(cid) {
     const chk = mdCheckedFor(cid);
     let base = '';
@@ -6013,10 +6233,21 @@
          tiles that filter the list below them, and the wrong rule for the one
          tile she drew as a way OUT of the page. So this one carries its own
          number, says where it goes, and puts the same figure on the rail. */
+      /* IT GOES TO VIV NOW, NOT TO FILL PRIORITY. Courtney, 3 Dec: "the
+         fill priority I wouldn't really worry about either right now. If
+         you can make that open visit actually just open to Viv, that would
+         be perfect for now. Like if it just could open to tasks." Fill
+         Priority ranks the caseload for a coverage event, which is a
+         January conversation with the Scheduling Partner lead; the thing a
+         CSM wants from this tile today is the queue the work is actually
+         done in.
+
+         The number and the doorway behaviour are unchanged: it still counts
+         what is behind the door rather than what is in the list below it. */
       const ovs = openVisitsSoon();
       if (ovs.total) out.push({ n: ovs.total, label: 'Open visits',
-                          sub: 'Goes to Fill Priority',
-                          tone: 'warn', go: 'priority', badge: true,
+                          sub: 'Opens Viv tasks',
+                          tone: 'warn', href: vivTasksUrl(), badge: true,
                           bucket: 'open', doorway: true });
     } catch (e) {}
     const onb = real.filter(function (c) { return inFirstDays(c, 30); });
@@ -6118,6 +6349,18 @@
      The full total is not dropped. It is on the tile's sub-line, so a CSM can
      still see the caseload has 53 unfilled visits without them crowding out
      what they have to do this morning. */
+  /* WHERE VIV'S TASK QUEUE LIVES. Settable from the shared document like
+     vivClientUrl, so the day Viv moves the page it is a settings change
+     rather than a deploy. The default is the path the Tasks board has used
+     since it was mapped. */
+  const VIV_TASKS_DEFAULT = 'https://tribute.mavencare.com/admin/myTasks/list';
+  function vivTasksUrl() {
+    try {
+      const u = (((A().data || {}).shared || {}).settings || {}).vivTasksUrl;
+      return (typeof u === 'string' && /^https:\/\//.test(u)) ? u : VIV_TASKS_DEFAULT;
+    } catch (e) { return VIV_TASKS_DEFAULT; }
+  }
+
   function openVisitsSoon() {
     const app = A();
     let ov = [];
@@ -6347,12 +6590,18 @@
                    tone: risk ? 'bad' : (done ? 'info' : 'warn') });
       }
       // 3 and 4. The cadence exception, which already knows overdue from due.
-      const ex = exceptionFor(c);
+      /* SORTED IS NOT UNSORTED, which is what pulseLevel() does for a Pulse
+         flag one branch above. A row somebody has set aside leaves this list
+         and appears under Following up, which is what the footer has always
+         promised. rowAckFor returns null once the fact has moved or the ack
+         has aged out, so it comes back on its own. */
+      const _ex0 = exceptionFor(c);              // once: it walks three histories
+      const ex = (_ex0 && rowAckFor(c, _ex0.kind)) ? null : _ex0;
       if (ex) out.push({ rank: ex.tone === 'bad' ? 3 : 4,
                          bucket: ex.tone === 'bad' ? 'action'
                                  : (ex.rank === 4 || ex.rank === 5) ? 'watch' : 'week',
                          cid: c.id, name: c.name, why: ex.text, tier: c.tier,
-                         s30: s30Open(c),
+                         s30: s30Open(c), exKind: ex.kind || '',
                          /* A Viv STATUS is not a cadence problem, so "Book it
                             or defer it" was the wrong instruction on it: you
                             cannot book your way out of a client still being
@@ -6654,9 +6903,18 @@
               '<td class="rd-td-own">' + (r.owner ? '<span class="rd-td-ow">' + esc(r.owner) + '</span>' : '') + '</td>' +
               '<td class="rd-td-s"><div class="rd-c3" title="' + esc(r.full || r.step) + '">' + esc(r.step) + '</div></td>' +
               '<td class="rd-td-o">' +
-                (r.isPulse && r.cid
+                /* SORT ON EVERY ROW THAT IS SOMEBODY'S TO SORT. It was
+                   gated on r.isPulse, which is the gap Courtney named: "for
+                   the safety issues it has sort, but the other ones don't."
+                   A Pulse flag still writes setPulseAck; a cadence row
+                   writes rowAck, which binds to the date it was measured
+                   against and expires. The Viv status rows and the open
+                   visits carry neither, because neither is the CSM's to
+                   clear. */
+                (r.cid && (r.isPulse || ROW_ACK_KINDS[r.exKind])
                   ? '<button type="button" class="rd-td-sort" data-sortbtn="' + esc(r.cid) +
-                    '" aria-haspopup="menu" title="Sort this flag off the list">Sort</button>'
+                    '" data-sortkind="' + esc(r.isPulse ? '' : r.exKind) +
+                    '" aria-haspopup="menu" title="Sort this off the list">Sort</button>'
                   : '') +
                 (r.cid ? '<span class="rd-td-b">Open</span>' : '') + '</td></tr>';
           }).join('') +
@@ -6877,14 +7135,21 @@
           const door = !!(x && x.doorway);
           const n = door ? x.n : (tn[k] || 0);
           const on = !door && _todayFilter === k;
+          const inner = '<span class="rd-attn-n">' + n + '</span>' +
+            '<span class="rd-attn-l">' + esc(b[1]) + '</span>' +
+            '<span class="rd-attn-s">' + esc(x ? x.sub : emptySub(k)) + '</span>';
+          /* A tile that leaves the Hub is an anchor, not a button, so
+             cmd-click and middle-click do what they do everywhere else.
+             A disabled one stays a button: an <a> cannot be disabled. */
+          if (door && x && x.href && n) {
+            return '<a class="rd-attn-card ' + esc(x.tone) + ' rd-attn-out" href="' +
+              esc(x.href) + '" target="_blank" rel="noopener">' + inner + '</a>';
+          }
           return '<button type="button" class="rd-attn-card' + (x ? ' ' + x.tone : ' none') +
             (on ? ' on' : '') + '"' +
-            (door ? ' data-go="' + esc(x.go) + '"' : ' data-td="' + k + '"') +
+            (door ? (x && x.go ? ' data-go="' + esc(x.go) + '"' : '') : ' data-td="' + k + '"') +
             (n ? '' : ' disabled') +
-            (door ? '' : ' aria-pressed="' + on + '"') + '>' +
-            '<span class="rd-attn-n">' + n + '</span>' +
-            '<span class="rd-attn-l">' + esc(b[1]) + '</span>' +
-            '<span class="rd-attn-s">' + esc(x ? x.sub : emptySub(k)) + '</span></button>';
+            (door ? '' : ' aria-pressed="' + on + '"') + '>' + inner + '</button>';
         }).join('') +
         (rest.length ? '<div class="rd-attn-more">' + rest.map(function (s) {
           return '<button type="button" class="rd-attn-link" data-go="' + s.go + '"' +
@@ -7324,6 +7589,10 @@
     const by = {};
     (sig || []).forEach(function (s) {
       if (s.badge === false) return;          // counts on Home, not on the rail
+      /* A signal that leaves the Hub has no rail item to badge. Open visits
+         became one on 3 Dec when it stopped pointing at Fill Priority, and
+         without this it wrote itself under the key `undefined`. */
+      if (!s.go) return;
       if (by[s.go] && by[s.go].owned) return;
       if (s.badge) by[s.go] = { n: s.n, owned: true };
       else by[s.go] = { n: (by[s.go] ? by[s.go].n : 0) + s.n, owned: false };
@@ -7926,6 +8195,7 @@
       mountSidebarBrand();
       recomposeHubScreen();
       recomposeProfileScreen();
+      decorateCoverage();
       if (!_firstSwapDone) { swapIcons(document.body); _firstSwapDone = true; }
       else {
         // Always the active page: it is one subtree, it is the only thing on
@@ -8053,6 +8323,28 @@
        "still owed" means. Two copies of that definition is how a KPI and the
        list under it come to disagree, and this is the one about to be
        audited. */
+    /* The cadence acknowledgements, for the Following up panel. It reads
+       c.pulseAck directly for Pulse flags; these live in the shared document
+       instead, so it has to be handed them rather than go looking. */
+    rowAcksLive: function () {
+      const out = [];
+      try {
+        (A().fn.get('clients') || []).forEach(function (c) {
+          if (c.isOffice) return;
+          Object.keys(ROW_ACK_KINDS).forEach(function (k) {
+            const a = rowAckFor(c, k);
+            if (a) out.push({ id: c.id, name: c.name || '', kind: k, state: a.state,
+                              by: a.by || '', at: a.at || '', was: a.forText || '' });
+          });
+        });
+      } catch (e) {}
+      return out;
+    },
+    setRowAckState: function (c, kind, state) { setRowAck(c, kind, state); },
+    clearRowAck: function (cid, kind) {
+      const c = (A().fn.get('clients') || []).filter(function (x) { return x.id === cid; })[0];
+      if (c) setRowAck(c, kind, null);
+    },
     mdOpenTriggers: mdOpenTriggers,
     mdResolvedFor: mdResolvedFor,
     askMdResolved: askMdResolved,

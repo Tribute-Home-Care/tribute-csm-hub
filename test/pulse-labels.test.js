@@ -186,12 +186,30 @@ ok('the label is the row heading, in place of the word Pulse',
    /kind: \(lab && lab\.label\) \|\| 'Pulse', isPulse: true,/.test(CODE));
 /* The footer has promised "Sort an item and it moves to Following up" with
    no button on the row to do it. These are V1's own acknowledgement states. */
-ok('a Pulse row has a sort button, and only a Pulse row',
-   /r\.isPulse && r\.cid/.test(CODE) && /data-sortbtn="/.test(CODE));
+/* WIDENED ON 3 DEC, and this assertion now guards the new line rather than
+   the old one. Sort used to be gated on r.isPulse, which is the gap Courtney
+   named on the call: "for the safety issues it has sort, but the other ones
+   don't have sort. They all should be able to be sorted." Julia asked twice
+   and Emily once, all about rows that had no button.
+
+   The rule is not "every row": it is every row that is the CSM's to clear.
+   A Viv status row (kind 'status') is not work, and an open visit belongs to
+   the Scheduling Partner, so neither gets one. */
+ok('every row the CSM can clear has a sort button',
+   /r\.cid && \(r\.isPulse \|\| ROW_ACK_KINDS\[r\.exKind\]\)/.test(CODE) && /data-sortbtn="/.test(CODE));
+ok('...and only the three cadence kinds qualify, not status or open visits',
+   /const ROW_ACK_KINDS = \{ visit: 1, touchpoint: 1, careconvo: 1 \};/.test(CODE));
+ok('...with the button saying which store it writes to',
+   /data-sortkind="' \+ esc\(r\.isPulse \? '' : r\.exKind\)/.test(CODE));
 ok('the three sort states are V1\'s acknowledgement states',
    /\['aware_working',/.test(CODE) && /\['aware_1to1',/.test(CODE) && /\['aware_none',/.test(CODE));
 ok('sorting calls setPulseAck with an explicit empty note',
-   /setPulseAck\(pick\.getAttribute\('data-sort-cid'\), pick\.getAttribute\('data-sort-set'\), ''\)/.test(CODE));
+   /setPulseAck\(_cid, pick\.getAttribute\('data-sort-set'\), ''\)/.test(CODE));
+/* A cadence row has no Pulse record to acknowledge, so it goes to the other
+   store and returns before the setPulseAck line is reached. */
+ok('...while a cadence row goes to rowAck instead, not to both',
+   /if \(_c\) setRowAck\(_c, _kind, pick\.getAttribute\('data-sort-set'\)\);/.test(CODE) &&
+   /return;\s+\/\/ setRowAck repaints/.test(CODE));
 /* setPulseAck prompts when the note is left undefined. That is right at the
    client record and wrong here: a blocking prompt in the middle of a triage
    gesture is how the gesture stops being used. */

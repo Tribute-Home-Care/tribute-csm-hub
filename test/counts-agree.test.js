@@ -159,9 +159,17 @@ ok('...and nothing after it can overwrite the claim',
    go to deal with them. The mechanism is kept because a future signal may
    genuinely have no list behind it. */
 ok('the rail can still suppress a badge', /if \(s\.badge === false\) return;/.test(CODE));
-ok('...and Fill Priority is not using it any more',
-   !/go: 'priority', badge: false/.test(CODE) &&
-   /tone: 'warn', go: 'priority', badge: true,/.test(CODE));
+/* RETARGETED 3 DEC. Courtney: "the fill priority I wouldn't really worry
+   about either right now. If you can make that open visit actually just open
+   to Viv, that would be perfect for now. Like if it just could open to
+   tasks." The badge mechanism and the doorway rule are unchanged; only the
+   destination moved, and the rail badge goes with it because there is no
+   longer a Hub page to badge. */
+ok('...and Fill Priority is not the destination any more',
+   !/go: 'priority'/.test(CODE) &&
+   /tone: 'warn', href: vivTasksUrl\(\), badge: true,/.test(CODE));
+ok('the rail skips a signal that leaves the Hub rather than badging nothing',
+   /if \(!s\.go\) return;/.test(CODE));
 // Behavioural: the two rules, over the shape the real signals have.
 const badgeOf = (sigs, key) => {
   const by = {};
@@ -193,14 +201,27 @@ ok('a page with no signal stays blank', badgeOf(REAL, 'ltc') === '');
    is behind the door, says where the door goes, and opens it when pressed. */
 ok('the doorway tile counts every open visit, which is what is behind the door',
    /if \(ovs\.total\) out\.push\(\{ n: ovs\.total, label: 'Open visits'/.test(CODE));
-ok('...and says where it goes, in her words', /sub: 'Goes to Fill Priority'/.test(CODE));
+ok('...and says where it goes, in her words', /sub: 'Opens Viv tasks'/.test(CODE));
 ok('...and is marked a doorway, so the tile reads its own number',
    /bucket: 'open', doorway: true/.test(CODE) &&
    /const door = !!\(x && x\.doorway\);/.test(CODE) &&
    /const n = door \? x\.n : \(tn\[k\] \|\| 0\);/.test(CODE));
-ok('...and pressing it navigates rather than filtering',
-   /door \? ' data-go="' \+ esc\(x\.go\) \+ '"' : ' data-td="' \+ k \+ '"'/.test(CODE) &&
+ok('...and pressing it leaves the Hub rather than filtering',
+   /return '<a class="rd-attn-card ' \+ esc\(x\.tone\) \+ ' rd-attn-out" href="' \+/.test(CODE) &&
+   /target="_blank" rel="noopener"/.test(CODE));
+/* An anchor, not a button, so cmd-click and middle-click behave the way they
+   do everywhere else. A tile reading zero stays a button, because an <a>
+   cannot be disabled. */
+ok('...as a real link, with the empty state still a disabled button',
+   /if \(door && x && x\.href && n\) \{/.test(CODE) &&
+   /\(n \? '' : ' disabled'\)/.test(CODE));
+ok('...and the in-Hub doorways still navigate',
    /\.rd-attn-card\[data-go\], \.rd-attn-link/.test(CODE));
+/* Settable without a deploy, like the client link, and https only so the
+   setting cannot be turned into a javascript: URL. */
+ok('the Viv tasks address is a setting with a default',
+   /const VIV_TASKS_DEFAULT = 'https:\/\/tribute\.mavencare\.com\/admin\/myTasks\/list';/.test(CODE) &&
+   /\(typeof u === 'string' && \/\^https:\\\/\\\/\/\.test\(u\)\) \? u : VIV_TASKS_DEFAULT/.test(CODE));
 /* The other three must keep counting their own rows, or the doorway becomes
    a licence for any tile to invent a number. */
 ok('the three filtering tiles still count the rows they will show',

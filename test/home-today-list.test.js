@@ -256,7 +256,7 @@ ok('the row says the window it is talking about',
    unchanged: the two numbers answer different questions and both say which. */
 ok('the tile counts every open visit, because that is what is behind the door',
    /if \(ovs\.total\) out\.push\(\{ n: ovs\.total, label: 'Open visits'/.test(CODE));
-ok('...and says where it goes', /sub: 'Goes to Fill Priority'/.test(CODE));
+ok('...and says where it goes', /sub: 'Opens Viv tasks'/.test(CODE));
 ok('one definition of an urgent open visit, read by both the tile and the list',
    (CODE.match(/openVisitsSoon\(\)/g) || []).length === 3);
 ok('the LIST is still the 48-hour one, which is her section 9',

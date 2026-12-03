@@ -57,7 +57,7 @@ ok('a short-hour miss is amber, and says why',
 ok('...on the existing watch rank rather than a new one',
    /rank: 5,/.test(SRC) && !/rank: 9/.test(SRC));
 ok('...while a real overdue visit stays red',
-   /return \{ tone: 'bad', text: 'Visit overdue ' \+ plural\(by, 'day'\), rank: 2 \};/.test(SRC));
+   /return \{ tone: 'bad', kind: 'visit', text: 'Visit overdue ' \+ plural\(by, 'day'\), rank: 2 \};/.test(SRC));
 /* 37 of the 74 clients with no visit on record are short-hour. Softening
    those would hide the backfill that has to happen before Maryland can
    read anything at all. */

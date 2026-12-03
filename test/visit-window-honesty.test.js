@@ -51,7 +51,7 @@ ok('...and with no feed at all the Hub says the plain thing rather than a date',
 
 // ── what it says now ─────────────────────────────────────────────────────
 ok('it still says "No visit on record" where that is true',
-   /if \(visitWindowCovers\(c\)\) return \{ tone: 'bad', text: 'No visit on record', rank: 1 \};/.test(RD));
+   /if \(visitWindowCovers\(c\)\) return \{ tone: 'bad', kind: 'visit', text: 'No visit on record', rank: 1 \};/.test(RD));
 ok('...and names the window where it is not',
    /text: 'No visit recorded since ' \+ fmtShort\(w\)/.test(RD));
 /* SAME TONE, SAME RANK, SAME PLACE. Demoting it would hide exactly the
