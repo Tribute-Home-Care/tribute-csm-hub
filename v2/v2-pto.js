@@ -144,6 +144,84 @@
   }
 
   /* ── the model ─────────────────────────────────────────────────────────── */
+  /* ── AND YOUR OWN CALENDAR ────────────────────────────────────────────
+     Courtney, 3 Dec: "it should also go on their calendars too. So you could
+     pull it per CSM, not just Tribute Public." Andrew confirmed the access
+     is there.
+
+     Done with the SIGNED-IN PERSON'S OWN delegated token, against /me, not
+     with the app credential against everybody. Three reasons, and the first
+     is the one that decided it:
+
+       1. A personal Outlook calendar holds medical appointments, interviews
+          and private matters. Reading everyone's server-side would pull all
+          of that through the API and into a cache to find the handful of
+          days somebody is off. Reading /me means each CSM's own calendar is
+          read by them, for a warning shown to them, and never travels.
+       2. It needs no new permission. The Hub already mints
+          Calendars.ReadWrite for logging a visit to Outlook, so reading is
+          already consented.
+       3. No server change, so this does not wait on a deploy.
+
+     The trade is that it only fills in the signed-in person's own absence.
+     The team view keeps coming from Tribute Public, which is the right
+     source for "who else is out" and is already company-visible.
+
+     SILENT TOKEN ONLY. Home renders this in the background; throwing a
+     Microsoft popup at somebody who was reading their caseload would be
+     indefensible. No consent, no rows, exactly as before.
+
+     SUBJECTS ARE READ AND NEVER RENDERED. The subject is how "PTO" is told
+     from a dentist appointment, and it is the reader's own calendar, so
+     reading it discloses nothing to anybody. Out-of-office status counts on
+     its own, because plenty of people book leave without writing PTO in the
+     title. */
+  async function ownAway(fromISO, toISO) {
+    var out = [];
+    try {
+      var gate = window.tributeKsfGate;
+      if (!gate || !gate.getGraphToken) return out;
+      /* WHOSE calendar this is: the account signed in, not the profile
+         currently open. A manager viewing as somebody else must not have
+         their own holiday shown as that person's. */
+      var me = null;
+      try { var a = A(); me = a.profileForAccount ? a.profileForAccount(a.account) : null; } catch (e) {}
+      if (!me || !me.id) return out;
+      /* Calendars.Read is the honest ask for a read. It is not necessarily
+         what has been consented: the Hub asks for Calendars.ReadWrite to put
+         a logged visit on the calendar, and that is the grant most people
+         already carry. So try the narrow scope first and fall back to the
+         one already in hand, both SILENT. Neither can raise a popup, so the
+         worst case is no rows. */
+      var tok = await gate.getGraphToken(['Calendars.Read'], true);
+      if (!tok) tok = await gate.getGraphToken(['Calendars.ReadWrite'], true);
+      if (!tok) return out;
+      var url = 'https://graph.microsoft.com/v1.0/me/calendarView' +
+        '?startDateTime=' + fromISO + 'T00:00:00&endDateTime=' + toISO + 'T23:59:59' +
+        '&$select=subject,start,end,isAllDay,showAs&$top=250';
+      var r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok,
+        // Eastern wall-clock, so an all-day entry does not slide a day.
+        Prefer: 'outlook.timezone="Eastern Standard Time"' } });
+      if (!r.ok) return out;
+      var j = await r.json().catch(function () { return {}; });
+      (j.value || []).forEach(function (ev) {
+        var oof = String(ev.showAs || '').toLowerCase() === 'oof';
+        if (!oof && !OUT_RE.test(String(ev.subject || ''))) return;
+        var startD = iso((ev.start && ev.start.dateTime) || (ev.start && ev.start.date) || new Date());
+        var endRaw = (ev.end && ev.end.dateTime) || (ev.end && ev.end.date) || null;
+        // Graph's all-day end is EXCLUSIVE, the same trap the shared
+        // calendar has: without this a Friday off reads as covering the
+        // weekend.
+        var endD = endRaw ? (ev.isAllDay ? addDays(iso(endRaw), -1) : iso(endRaw)) : startD;
+        if (endD < startD) endD = startD;
+        out.push({ start: startD, end: endD, partial: !oof && isPartial(ev),
+                   profileId: me.id, who: me.name, market: me.market || '',
+                   derived: false, how: 'own calendar', own: true });
+      });
+    } catch (e) { /* a calendar that cannot be read is not an absence of leave */ }
+    return out;
+  }
+
   async function build(weeksAhead) {
     var R = roster();
     var from = iso(new Date());
@@ -173,6 +251,19 @@
       row.how = m.how;
       out.push(row);
     });
+
+    /* The same leave is often on both calendars. Keep the shared-calendar
+       copy, because that is the one the rest of the team can see, and add
+       only what Tribute Public does not already have for this person. */
+    var mine = await ownAway(from, to);
+    var seen = {};
+    out.forEach(function (r) { seen[r.profileId + '|' + r.start + '|' + r.end] = 1; });
+    mine.forEach(function (r) {
+      var k = r.profileId + '|' + r.start + '|' + r.end;
+      if (seen[k]) return;
+      seen[k] = 1; out.push(r);
+    });
+    if (mine.length) got.tried.push('own calendar: ' + mine.length + ' entries');
 
     out.sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
     return { from: from, to: to, via: got.via, tried: got.tried,
@@ -229,7 +320,7 @@
       }).filter(function (x) { return !x.ready; });
   }
 
-  window.TributePTO = { build: build, readiness: readiness,
+  window.TributePTO = { build: build, readiness: readiness, ownAway: ownAway,
     // exported for tests
     _nameOf: nameOf, _matchName: matchName, _overlaps: overlaps, _days: days };
 }());

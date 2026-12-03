@@ -117,13 +117,54 @@ ok('no Graph mail endpoint is ever called',
 ok('every Graph call in this file targets a calendar',
    SRC.split('\n').filter(l => l.indexOf('graph.microsoft.com') >= 0)
       .every(l => /calendar/i.test(l)));
-// The browser no longer talks to Graph at all. Reading Tribute Public with
-// the signed-in person's own token needed every CSM to hold Reviewer on that
-// mailbox or to have added the shared calendar by hand; nobody did, so the
-// panel showed a gap for all twelve. The server reads it with the app
-// credential through endpoint csm_pto.
-ok('the browser makes no Graph calls of its own',
-   SRC.split('\n').filter(l => l.indexOf('graph.microsoft.com') >= 0).length === 0);
+/* THE RULE IS ABOUT THE SHARED MAILBOX, not about Graph. Reading Tribute
+   Public with the signed-in person's own token needed every CSM to hold
+   Reviewer on that mailbox or to have added the shared calendar by hand;
+   nobody did, so the panel showed a gap for all twelve. The server reads it
+   with the app credential through endpoint csm_pto, and must keep doing so.
+
+   This assertion used to be the absolute "no Graph calls at all", which was
+   the right shorthand while /me was not being read. Since 3 Dec the module
+   also reads the signed-in person's OWN calendar, because Courtney asked for
+   PTO that only ever lands there ("it should also go on their calendars too,
+   you could pull it per CSM"). /me cannot hit the failure this guard exists
+   to prevent: nobody needs a grant on their own mailbox.
+
+   So the invariant is stated properly now: the shared calendar goes through
+   the server, and any Graph call the browser makes is to /me. */
+const graphLines = SRC.split('\n').filter(l => l.indexOf('graph.microsoft.com') >= 0);
+ok('any Graph call the browser makes is to the signed-in person\u2019s own calendar',
+   graphLines.length > 0 && graphLines.every(l => /graph\.microsoft\.com\/v1\.0\/me\//.test(l)));
+ok('...never to another mailbox by UPN', !/graph\.microsoft\.com[^'"]*\/users\//.test(SRC));
+/* SILENT ONLY. Home renders this in the background; a Microsoft popup thrown
+   at somebody reading their caseload would be indefensible, and both calls
+   pass silentOnly. No consent, no rows, exactly as before. */
+ok('...and the token is never acquired interactively',
+   (SRC.match(/getGraphToken\(\['Calendars\.Read(Write)?'\], true\)/g) || []).length === 2 &&
+   !/getGraphToken\([^)]*\)(?!\s*;?\s*(\/\/)?)/.test(SRC.replace(/getGraphToken\(\['Calendars\.Read(Write)?'\], true\)/g, '')));
+/* A personal calendar holds medical appointments and private matters. The
+   subject is read, because it is how PTO is told from a dentist appointment
+   and it is the reader's own calendar, but it is never rendered. */
+ok('the own-calendar read selects no more than it needs',
+   /\$select=subject,start,end,isAllDay,showAs/.test(SRC));
+ok('...and out-of-office counts without a matching subject',
+   /var oof = String\(ev\.showAs \|\| ''\)\.toLowerCase\(\) === 'oof';/.test(SRC) &&
+   /if \(!oof && !OUT_RE\.test\(String\(ev\.subject \|\| ''\)\)\) return;/.test(SRC));
+/* Whose calendar it is: the account signed in, not the profile currently
+   open. A manager viewing as somebody else must not have their own holiday
+   shown as that person's. */
+ok('own-calendar rows are attributed to the signed-in account',
+   /me = a\.profileForAccount \? a\.profileForAccount\(a\.account\) : null;/.test(SRC) &&
+   /profileId: me\.id, who: me\.name/.test(SRC));
+/* Graph's all-day end is EXCLUSIVE, the same trap the shared calendar has:
+   without this a Friday off reads as covering the weekend. */
+ok('...and the all-day end is corrected, as it is for the shared calendar',
+   (SRC.match(/ev\.isAllDay \? addDays\(iso\(endRaw\), -1\)/g) || []).length === 2);
+/* The same leave is often on both calendars. The shared copy wins, because
+   it is the one the rest of the team can see. */
+ok('leave already on Tribute Public is not counted twice',
+   /if \(seen\[k\]\) return;/.test(SRC) &&
+   /out\.forEach\(function \(r\) \{ seen\[r\.profileId \+ '\|' \+ r\.start \+ '\|' \+ r\.end\] = 1; \}\);/.test(SRC));
 ok('it reads through the API endpoint instead', /endpoint=csm_pto/.test(SRC));
 ok('it asks for the window it was given, not a fixed one',
    /from=' \+ encodeURIComponent\(fromISO\)/.test(SRC) && /to=' \+ encodeURIComponent\(toISO\)/.test(SRC));
