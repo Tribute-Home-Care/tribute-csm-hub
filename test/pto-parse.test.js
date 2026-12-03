@@ -149,7 +149,19 @@ ok('the own-calendar read selects no more than it needs',
    /\$select=subject,start,end,isAllDay,showAs/.test(SRC));
 ok('...and out-of-office counts without a matching subject',
    /var oof = String\(ev\.showAs \|\| ''\)\.toLowerCase\(\) === 'oof';/.test(SRC) &&
-   /if \(!oof && !OUT_RE\.test\(String\(ev\.subject \|\| ''\)\)\) return;/.test(SRC));
+   /if \(!oof && !OUT_RE\.test\(subj\) && !OWN_OUT_RE\.test\(subj\)\) return;/.test(SRC));
+/* A WIDER NET HERE THAN ON THE SHARED CALENDAR. Measured against a real
+   mailbox on 3 Dec: Outlook defaults an all-day event to showAs 'free', not
+   'oof', so an all-day "Vacation" is caught by neither the status test nor
+   OUT_RE, and the feature would quietly find nothing. On a company-wide
+   calendar a false positive is visible to everyone, so OUT_RE stays narrow
+   there; here the only reader is the person whose calendar it is. */
+ok('the own-calendar matcher is wider, and only used there',
+   /var OWN_OUT_RE = \/\\b\(vacation\|annual leave\|on leave\|leave day\|day off\|out of \(the \)\?office\)\\b\/i;/.test(SRC) &&
+   (SRC.match(/OWN_OUT_RE/g) || []).length === 2);
+/* "Holiday" is left out on purpose: it collides with Tribute's own holiday
+   coverage work, which is meetings ABOUT other people's leave. */
+ok('...and does not match the word holiday', !/holiday/i.test(SRC.match(/var OWN_OUT_RE = [^\n]*/)[0]));
 /* Whose calendar it is: the account signed in, not the profile currently
    open. A manager viewing as somebody else must not have their own holiday
    shown as that person's. */

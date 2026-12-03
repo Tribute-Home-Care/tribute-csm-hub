@@ -35,6 +35,8 @@
   var PUBLIC_UPN = 'tributepublic@tributehomecare.com';
   // The spec's own list. "Several words mean out."
   var OUT_RE = /\b(pto|ooo|offline)\b/i;
+  // Only applied to the signed-in person's own calendar. See ownAway.
+  var OWN_OUT_RE = /\b(vacation|annual leave|on leave|leave day|day off|out of (the )?office)\b/i;
   // "offline until 1p" is half a day. So is an explicit AM or PM.
   var PARTIAL_RE = /\b(until|til|till|am|pm|half[\s-]?day)\b/i;
 
@@ -205,8 +207,22 @@
       if (!r.ok) return out;
       var j = await r.json().catch(function () { return {}; });
       (j.value || []).forEach(function (ev) {
+        /* A WIDER NET THAN THE SHARED CALENDAR, deliberately. OUT_RE is the
+           agreed convention on Tribute Public ("several words mean out"),
+           and on a company-wide calendar a false positive is visible to
+           everyone, so it stays narrow there. Here the only reader is the
+           person whose calendar it is, so the cost of catching one extra
+           day is that they see their own reminder a week early.
+
+           The cost of MISSING one is the whole feature. Measured against a
+           real mailbox on 3 Dec: Outlook defaults an all-day event to
+           showAs 'free', not 'oof', so an all-day entry titled "Vacation"
+           is caught by neither the status test nor OUT_RE. "Holiday" is
+           left out on purpose: it collides with Tribute's own holiday
+           coverage work, which is meetings about other people's leave. */
         var oof = String(ev.showAs || '').toLowerCase() === 'oof';
-        if (!oof && !OUT_RE.test(String(ev.subject || ''))) return;
+        var subj = String(ev.subject || '');
+        if (!oof && !OUT_RE.test(subj) && !OWN_OUT_RE.test(subj)) return;
         var startD = iso((ev.start && ev.start.dateTime) || (ev.start && ev.start.date) || new Date());
         var endRaw = (ev.end && ev.end.dateTime) || (ev.end && ev.end.date) || null;
         // Graph's all-day end is EXCLUSIVE, the same trap the shared

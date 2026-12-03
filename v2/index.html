@@ -2085,7 +2085,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-03T12:41';
+const HUB_BUILD='2026-12-03T12:45';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
@@ -9787,7 +9787,7 @@ try{ const cur=document.querySelector('.page.active'); TributeUsage.start({ app:
 <script src="./v2-client.js?v=38509ae7"></script>
 <script src="./v2-scribe-review.js?v=f07666f5"></script>
 <script src="./v2-scribe.js?v=fb3a7a74"></script>
-<script src="./v2-pto.js?v=806ef5f3"></script>
+<script src="./v2-pto.js?v=4edbcb10"></script>
 <script src="./v2-metrics.js?v=f204dc23"></script>
 <script src="./v2-sereview.js?v=0368048a"></script>
 <script src="./v2-followups.js?v=12281db3"></script>
