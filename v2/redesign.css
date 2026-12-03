@@ -1652,6 +1652,26 @@ input[type="email"], select { min-height: var(--h-ctl); }
 }
 .md-det-f { margin-top: 16px; font-size: 11px; color: var(--muted-soft); }
 
+/* A reassessment trigger, and the account a nurse has given of it.
+   A cleared one is not removed from the panel: struck through, dimmed, with
+   the reason, the name and the date kept under it. An auditor asking why the
+   board stopped counting an event reads the answer in the same place the
+   event is. */
+.md-trig { margin-top: 8px; padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
+.md-trig:last-child { border-bottom: 0; padding-bottom: 0; }
+.md-trig.done { color: var(--muted); }
+.md-trig.done > strong { text-decoration: line-through; font-weight: 500; }
+.md-trig-b { margin-top: 5px; display: inline-block; }
+.md-trig-r {
+  display: block; margin-top: 6px; padding: 7px 10px;
+  background: var(--surface-2, rgba(0, 0, 0, 0.03));
+  border-left: 2px solid var(--pos); border-radius: 0 4px 4px 0;
+  font-size: 11.5px; line-height: 1.5; color: var(--ink-2);
+}
+.md-trig-r b { font-weight: 600; color: var(--ink); }
+.md-trig-r em { display: block; margin-top: 3px; font-style: normal; color: var(--muted); font-size: 11px; }
+.md-trig-r .rd-linkbtn { margin-top: 4px; }
+
 /* ── LTC submissions ────────────────────────────────────────────────────── */
 
 #page-ltc .ph p { max-width: 62ch; }
@@ -3990,3 +4010,6 @@ input.ob-cb:disabled { opacity: .5; cursor: not-allowed; }
 
 /* The one way out of a card: a link under the thing it is about. */
 .rd-ws-act { margin-top: 8px; }
+
+/* A coverage note V1 already considers stale: the age is the point, not decoration. */
+.rd-ws-quiet.rd-cov-stale { color: var(--warn); }

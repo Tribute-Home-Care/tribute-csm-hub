@@ -60,14 +60,35 @@
     const rows = (d && d.rows) || [];
     return typeof window._mdRow === 'function' ? rows.map(window._mdRow) : rows;
   }
-  const mdFlags = (r) => (typeof window._mdFlags === 'function' ? window._mdFlags(r) : []);
+  /* THE REASSESSMENT COUNT, ONCE. redesign.js owns what "still owed" means,
+     because a nurse can now account for a single trigger in writing and the
+     board has to stop counting that one and only that one. Reading
+     r.reassessmentCount directly -- as the filter, the line, the tile and
+     the detail all used to -- would give four answers to one question the
+     moment anybody used it. See mdOpenTriggers in redesign.js. */
+  const openTriggers = (r) => {
+    const R = window.TributeRedesign;
+    return (R && R.mdOpenTriggers) ? R.mdOpenTriggers(r) : ((r && r.reassessmentOwed) || []);
+  };
+  /* V1's _mdFlags is the application's own summary line and still counts
+     every trigger. It cannot be changed from here, so its reassessment entry
+     is replaced with the open count rather than a second one being added
+     beside it. Without this a client whose only flag was a trigger a nurse
+     had cleared stayed in Needs attention with nothing on the board to
+     explain why. */
+  const mdFlags = (r) => {
+    const raw = (typeof window._mdFlags === 'function' ? window._mdFlags(r) : []) || [];
+    const n = openTriggers(r).length;
+    const rest = raw.filter(function (f) { return !/reassessment(s)? owed/i.test(String(f)); });
+    return n > 0 ? rest.concat([n + ' reassessment' + (n > 1 ? 's' : '') + ' owed']) : rest;
+  };
   const mdView = () => A().mdFilter || 'attention';
 
   function mdMatch(r, view) {
     const docGap = (r.missedWeeks12 > 0) || (r.touchSource && r.touchSource.noActivity);
     if (view === 'attention') return mdFlags(r).length > 0;
     if (view === 'assess') return r.statusEff === 'overdue' || r.statusEff === 'none' || r.statusEff === 'soon' || r.annualStatus === 'overdue';
-    if (view === 'reassess') return r.reassessmentCount > 0 || r.pmofNeeded;
+    if (view === 'reassess') return openTriggers(r).length > 0 || r.pmofNeeded;
     if (view === 'touch') return docGap;
     return true;
   }
@@ -93,7 +114,8 @@
     if (r.statusEff === 'none') return { tone: 'bad', t: 'No assessment on file' };
     if (r.statusEff === 'overdue') return { tone: 'bad', t: 'Assessment overdue ' + r.overdueByEff + ' day' + (r.overdueByEff === 1 ? '' : 's') };
     if (r.annualStatus === 'overdue') return { tone: 'bad', t: 'Annual assessment overdue' };
-    if (r.reassessmentCount > 0) return { tone: 'bad', t: r.reassessmentCount + ' reassessment' + (r.reassessmentCount > 1 ? 's' : '') + ' owed' };
+    const _ot = openTriggers(r).length;
+    if (_ot > 0) return { tone: 'bad', t: _ot + ' reassessment' + (_ot > 1 ? 's' : '') + ' owed' };
     if (r.initial && r.initial.ok === false) return { tone: 'warn', t: r.initial.withinDays === null ? 'No admission form on file' : 'Initial assessment outside 48 hours' };
     if (r.touchSource && r.touchSource.noActivity) return { tone: 'warn', t: 'No activity at all in 12 weeks' };
     if (r.missedWeeks12 > 0) return { tone: 'warn', t: r.missedWeeks12 + ' week' + (r.missedWeeks12 > 1 ? 's' : '') + ' with no note' };
@@ -111,7 +133,7 @@
     const rows = mdAll();
     const CAND = [
       ['Assessment overdue', rows.filter(function (r) { return r.statusEff === 'overdue' || r.statusEff === 'none'; }).length],
-      ['Reassessment owed', rows.filter(function (r) { return r.reassessmentCount > 0; }).length],
+      ['Reassessment owed', rows.filter(function (r) { return openTriggers(r).length > 0; }).length],
       ['Documentation gaps', rows.filter(function (r) { return r.missedWeeks12 > 0 || (r.touchSource && r.touchSource.noActivity); }).length],
       ['Initial 48h missed', rows.filter(function (r) { return r.initial && r.initial.ok === false; }).length],
       ['Annual overdue', rows.filter(function (r) { return r.annualStatus === 'overdue'; }).length],
@@ -278,13 +300,31 @@
                                            : Math.abs(r.annualOverdueBy) + ' days of the year remaining.'),
         src(a), '') +
 
+      /* EVERY TRIGGER, OPEN OR ACCOUNTED FOR, each with its own control.
+         Kristen's case was a change of condition she had already handled by
+         phone and written up in Viv; the board had no way for her to say so,
+         and Courtney's condition on giving her one was that the reason is
+         written down and kept. So a cleared trigger does not vanish from
+         this panel -- it stays, struck through, with the reason, the name
+         and the date under it. That is the line an auditor reads. */
       mdReq('Reassessment after hospitalisation or change of condition',
-        (r.reassessmentOwed || []).length ? false : true,
+        openTriggers(r).length ? false : true,
         (r.reassessmentOwed || []).length
-          ? (r.reassessmentOwed || []).map(function (t) {
-              return fmtShort(t.date) + ' — <strong>' + esc(t.kind) + '</strong>' +
+          ? (r.reassessmentOwed || []).map(function (t, i) {
+              const R = window.TributeRedesign;
+              const res = (R && R.mdResolvedFor) ? R.mdResolvedFor(r.cid, t) : null;
+              return '<div class="md-trig' + (res ? ' done' : '') + '" data-trig="' + i + '">' +
+                fmtShort(t.date) + ' — <strong>' + esc(t.kind) + '</strong>' +
                 (t.detail ? ': ' + esc(t.detail) : '') +
-                (t.evidence ? '<span class="md-req-q">“' + esc(t.evidence) + '”</span>' : '');
+                (t.evidence ? '<span class="md-req-q">“' + esc(t.evidence) + '”</span>' : '') +
+                (res
+                  ? '<span class="md-trig-r"><b>Addressed:</b> ' + esc(res.why) +
+                    '<em>' + esc(res.by || 'somebody') +
+                    (res.at ? ' · ' + fmtShort(String(res.at).slice(0, 10)) : '') + '</em>' +
+                    '<button type="button" class="rd-linkbtn" data-trigundo="' + i + '">Put it back</button></span>'
+                  : '<button type="button" class="rd-linkbtn md-trig-b" data-trigfix="' + i +
+                    '">Already addressed…</button>') +
+                '</div>';
             }).join('')
           : 'No hospital admission or change of condition since the last assessment.',
         (r.reassessmentOwed || []).length ? 'From service exceptions and changes of condition, last 45 days' : '', '') +
@@ -318,6 +358,22 @@
       '<footer class="md-det-f">' + esc(r.formsOnFile || 0) + ' form' + (r.formsOnFile === 1 ? '' : 's') +
       ' on file in Viv for this client.</footer></div>';
 
+    $$('[data-trigfix]', el).forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        const t = (r.reassessmentOwed || [])[+b.dataset.trigfix];
+        const R = window.TributeRedesign;
+        if (t && R && R.askMdResolved) R.askMdResolved(r.cid, t, '');
+      });
+    });
+    $$('[data-trigundo]', el).forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        const t = (r.reassessmentOwed || [])[+b.dataset.trigundo];
+        const R = window.TributeRedesign;
+        if (t && R && R.clearMdResolved) R.clearMdResolved(r.cid, t);
+      });
+    });
     $$('[data-cad]', el).forEach(function (b) {
       b.addEventListener('click', function () { window.setMdCadence(r.cid, +b.dataset.cad); });
     });

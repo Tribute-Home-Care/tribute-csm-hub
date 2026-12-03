@@ -61,8 +61,21 @@ ok('...while a real overdue visit stays red',
 /* 37 of the 74 clients with no visit on record are short-hour. Softening
    those would hide the backfill that has to happen before Maryland can
    read anything at all. */
+/* STILL UNTOUCHED, in both of its spellings. The 'never' branch now says
+   "No visit recorded since <date>" when the Viv feed's window started after
+   the client's care did -- because 63 days of a three-year relationship
+   cannot show an absence -- and the plain "No visit on record" when the
+   window does cover their whole history. The short-hour softening must apply
+   to NEITHER: tone bad and rank 1 both ways, no rank 5, no 'warn'. */
+const neverBranch = SRC.slice(SRC.indexOf("if (vs === 'never')"),
+                              SRC.indexOf("if (vs === 'overdue')"));
 ok('a client with NO visit on record is untouched',
-   /if \(vs === 'never'\) return \{ tone: 'bad', text: 'No visit on record', rank: 1 \};/.test(SRC));
+   /text: 'No visit on record', rank: 1/.test(neverBranch) &&
+   (neverBranch.match(/tone: 'bad'/g) || []).length === 2 &&
+   (neverBranch.match(/rank: 1/g) || []).length === 2 &&
+   !/rank: 5/.test(neverBranch) && !/shortHourQuarterly/.test(neverBranch));
+ok('...in the spelling used when the window cannot see their whole history',
+   /text: 'No visit recorded since ' \+ fmtShort\(w\)/.test(neverBranch));
 ok('the client’s own cadence card says why it is amber',
    /Overdue \\u00b7 quarterly, short-hour/.test(SRC) || /Overdue · quarterly, short-hour/.test(SRC));
 

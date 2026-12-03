@@ -21,6 +21,54 @@
   const daysSince = (d) => (d ? Math.floor((new Date(todayISO() + 'T12:00:00') - new Date(String(d).slice(0, 10) + 'T12:00:00')) / DAY) : null);
   const fmtShort = (d) => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—');
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+
+  /* ── A ROW THAT OPENS, AND THE CONTROLS INSIDE IT THAT DO NOT ──────────
+     Reported by Julia on 3 Dec: "when I click on sort up there, it brings me
+     to a completely different page unless I click it 80 million times."
+
+     Measured cause, not guessed. Today's list binds the OPEN action on the
+     whole <tr>:
+
+         r.addEventListener('click', go);           // go() = openClient(cid)
+
+     and the Sort button inside that row is handled by a DELEGATED listener
+     on document, which does call stopPropagation(). But a delegated listener
+     runs last by construction: the click has already bubbled through the row
+     and fired the row's own handler on the way up, so stopPropagation() at
+     the document stops nothing that matters. Both ran, every time. The sort
+     menu DID open -- and openClient() navigated to the Clients page out from
+     under it, which is why it reads as "it brings me to a different page"
+     and why hammering it occasionally appears to work.
+
+     The fix belongs on the row, not on each control: a row cannot know what
+     buttons a future renderer will put inside it, and three row binders in
+     this file had the same shape. So the row asks whether the click landed
+     on something interactive and stands down if it did. Keyboard activation
+     keeps working, including from a focused control, because a control's own
+     Enter handler fires on the control and this only sees what reaches the
+     row.
+
+     The MD board and the Team table bind rows the same way; both are routed
+     through here so the next button added to either row cannot resurrect
+     this. The ad-hoc ev.stopPropagation() calls on [data-mdchk] and
+     [data-mdtodo] are left alone: they are correct, they are just no longer
+     the only thing standing between a checkbox and a page change. */
+  const ROW_CONTROLS = 'button, a[href], input, select, textarea, label, ' +
+                       '[role="button"], [role="menuitem"], [data-sortbtn], [data-callbtn]';
+  function onRowOpen(el, go) {
+    el.addEventListener('click', function (ev) {
+      const t = ev.target;
+      if (t && t.closest && t.closest(ROW_CONTROLS)) return;
+      go(ev);
+    });
+    el.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const t = ev.target;
+      if (t && t !== el && t.closest && t.closest(ROW_CONTROLS)) return;
+      ev.preventDefault();
+      go(ev);
+    });
+  }
   /* A DATE THAT NEEDS ITS YEAR. fmtShort drops the year, which is right for a
      visit last week and wrong for a start of care: the first sort by start
      date came back reading "Jul 20, Aug 10, Nov 7, May 11, Sep 2", which IS
@@ -855,6 +903,61 @@
      quarter, and 37 of the 74 blanks are short-hour -- softening those
      would hide the very backfill that has to happen before Maryland can
      read anything. */
+  /* ── "NO VISIT ON RECORD" IS USUALLY A CLAIM THE HUB CANNOT MAKE ──────
+     Julia and Emily, 3 Dec, on the same rows: "the visit, no visit recorded
+     stuff, that's just not accurate. So I just want to clear that."
+
+     They are right, and not because the rule is wrong. A Home Visit or Home
+     Assessment booked in Viv already counts for the client whoever performed
+     it, and mergeVivProfile moves lastVisit forward from that list. The
+     problem is how far back the list reaches. The csm_hub feed defaults to
+     weeksBack=9, so it has only ever carried 63 DAYS of visits, and it is
+     being used to judge a 90-day cadence. A client visited 70 days ago --
+     comfortably inside their cadence -- is simply absent from it, lastVisit
+     stays blank, and the Hub announces "No visit on record" about somebody
+     who was visited well within their cadence.
+
+     Chicago is the worst case and that is why Julia sees it on the whole
+     caseload: the market joined most recently, so hardly any visit of theirs
+     has ever fallen inside a 63-day scan.
+
+     Widening the feed is the real fix and it belongs in the API. What
+     belongs HERE is not saying more than we know. The feed tells us the
+     window it covered (DATA.shared.viv.window), and the client tells us when
+     their care started, and between the two the two cases separate cleanly:
+
+       care started INSIDE the window  -> we have seen their whole history
+                                          with us. "No visit on record" is a
+                                          fact, and it is rank 1.
+       care started BEFORE the window  -> we have seen 63 days of a three
+                                          year relationship. All we can
+                                          honestly say is that there is none
+                                          in the part we can see.
+
+     This is the file's existing rule in a new place: an endpoint that FAILED
+     is not an endpoint that said nothing, and a window that did not cover
+     something is not an absence of it. The row stays -- she still has to act
+     on it -- and it stops asserting something false while she does.
+
+     Only for Viv-synced clients. A manually added client has no feed behind
+     them, so a blank last visit means exactly what it says. */
+  function vivWindowStart() {
+    try {
+      const w = ((A().data || {}).shared || {}).viv;
+      const st = w && w.window && w.window.start;
+      return (st && /^\d{4}-\d{2}-\d{2}$/.test(String(st))) ? String(st) : '';
+    } catch (e) { return ''; }
+  }
+  /* True when the Hub can see the client's whole history with us, so a blank
+     last visit really does mean nobody has been. */
+  function visitWindowCovers(c) {
+    if (!c || !c.vivId) return true;              // not fed by Viv at all
+    const w = vivWindowStart();
+    if (!w) return true;                          // no feed yet: say the plain thing
+    const started = String(c.startDate || '').slice(0, 10);
+    return !!started && started >= w;
+  }
+
   const SHORT_HOUR = 'short';
   function isShortHour(c) { return String((c && c.weeklyHours) || '') === SHORT_HOUR; }
   /* WHICH STATE A CLIENT IS IN, from V1's own map rather than a second
@@ -1010,7 +1113,15 @@
                text: label + (c.vivDischarged ? ' · ' + fmtShort(c.vivDischarged) : ''), rank: 0 };
     }
     const vs = visitSt(c), ts = tpSt(c), cs = ciSt(c);
-    if (vs === 'never') return { tone: 'bad', text: 'No visit on record', rank: 1 };
+    if (vs === 'never') {
+      if (visitWindowCovers(c)) return { tone: 'bad', text: 'No visit on record', rank: 1 };
+      /* Same rank, same tone, same place on the list: this is still work,
+         and demoting it would hide exactly the backfill Maryland needs
+         before it can read anything. Only the claim is corrected. */
+      const w = vivWindowStart();
+      return { tone: 'bad', rank: 1,
+               text: 'No visit recorded since ' + fmtShort(w) };
+    }
     if (vs === 'overdue') {
       const by = daysSince(c.lastVisit) - effCad(c);
       /* Rank 5 on purpose. It shares the watch band with a care
@@ -1291,7 +1402,14 @@
        rendered in the workspace, so Massachusetts could show an empty list
        next to an open Chicago client. Reported by a CSM on pilot day. */
     if (_selected && !rows.some(function (r) { return r.c.id === _selected; })) {
+      /* syncSplitPanes() ran at the top of this function, against the
+         selection as it was then. Dropping the selection here and leaving it
+         is the one path that could hold has-sel with nothing selected: the
+         workspace pane keeps its width and the list stays squeezed beside a
+         client that is no longer open. Every other path that moves
+         _selected calls this; so does this one now. */
       _selected = null;
+      syncSplitPanes();
     }
 
     if (!rows.length) { el.innerHTML = emptyState(all.length); renderWorkspace(); return; }
@@ -2721,7 +2839,9 @@
      the detail panel cannot disagree about one client. true = on file,
      false = not met, null = nothing to judge it against. */
   function mdStates(r) {
-    const a = r.lastAssessment, ini = r.initial || {}, tr = r.reassessmentOwed || [];
+    // Unresolved only: a trigger a nurse has accounted for, in writing, is
+    // not an open requirement. See mdOpenTriggers.
+    const a = r.lastAssessment, ini = r.initial || {}, tr = mdOpenTriggers(r);
     const cp = r.lastCarePlan;
     return {
       /* On file AND approved. A care plan sitting unapproved is not a care
@@ -2965,8 +3085,7 @@
                    body: 'The Maryland board is loaded but its selector is not, ' +
                          'so the Hub cannot show the requirement detail. Reload the page.' });
       };
-      tr.addEventListener('click', go);
-      tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+      onRowOpen(tr, go);
     });
     swapIcons(host);
   }
@@ -2996,6 +3115,7 @@
   function mdCheckedFor(cid) { return mdChecks()[cid] || null; }
   function setMdChecked(cid, on) {
     try {
+      if (roRefuse()) return;
       const d = A().data;
       d.shared = d.shared || {};
       d.shared.mdChecked = d.shared.mdChecked || {};
@@ -3007,6 +3127,125 @@
       if (typeof renderMdTable === 'function') renderMdTable();
     } catch (e) {}
   }
+  /* ── A TRIGGER SOMEBODY HAS ALREADY DEALT WITH ────────────────────────
+     Kristen, 3 Dec, about a change of condition on her Maryland board:
+     "I spoke with the son and documented that in Viv. So that was
+     addressed." It was, and the board still said it was owed.
+
+     The board is not wrong by accident. On the server a reassessment trigger
+     is cleared by exactly one thing:
+
+         (c.cocAll||[]).forEach(x => { if (x.date && (!asmt || !asmt.date || x.date > asmt.date))
+           triggers.push(...) });
+
+     -- a dated formal ASSESSMENT later than the event. A clinical update
+     note, a documented phone call, a visit chart: none of them clear it,
+     because none of them are an assessment. Courtney read it correctly in
+     the room: "I think what this is probably doing is pulling from official
+     reassessments. It might not be finding a note or a visit and associating
+     with it."
+
+     Teaching the server to accept a nurse's clinical update is the real fix
+     and it is an API change: those notes are not in the Maryland payload at
+     all today. The triggers themselves come from the CAREGIVER's category
+     selection in their visit note, which is also why "skin breakdown" fires
+     so often -- Kristen: "caregivers will select skin breakdown, but I knew
+     this was some redness, a rash."
+
+     Until then a human can say so, and Courtney set the condition on that:
+     "I would like you to still write why you're editing it, so we can pull
+     that data back and show people there was a reason why we said no, that
+     truly wasn't skin breakdown." Maryland expects an audit. A clearance
+     with no reason attached would be worse than the flag.
+
+     So: the reason is REQUIRED, not optional, and the record keeps who and
+     when alongside it.
+
+     KEYED TO THE EVENT, NOT THE CLIENT. mdChecked is per client, which is
+     right for "somebody looked at this page" and wrong here: clearing the
+     12 November change of condition must not also clear one reported next
+     week. The key is the client, the date and the kind, so a new event is a
+     new key and arrives unresolved. Same property pulseAck gets from
+     forReason/forLevel, for the same reason. */
+  function mdResolutions() {
+    try { return ((A().data || {}).shared || {}).mdResolved || {}; } catch (e) { return {}; }
+  }
+  function mdTriggerKey(cid, t) {
+    return String(cid) + '|' + String((t && t.date) || '') + '|' + String((t && t.kind) || '');
+  }
+  function mdResolvedFor(cid, t) { return mdResolutions()[mdTriggerKey(cid, t)] || null; }
+  /* ONE DEFINITION OF "STILL OWED", read by the table, the KPI row, the
+     filter and the detail panel. The count and the list cannot disagree
+     because one is a length of the other -- Courtney's rule from 17 Nov,
+     applied to the thing that is about to be audited. */
+  function mdOpenTriggers(r) {
+    if (!r) return [];
+    return (r.reassessmentOwed || []).filter(function (t) { return !mdResolvedFor(r.cid, t); });
+  }
+  function setMdResolved(cid, t, why) {
+    try {
+      /* A manager reading someone else's board must not sign an audit record
+         in their own name without unlocking first. setMdChecked below had no
+         such guard, which was survivable while it only recorded "somebody
+         looked"; this records a clinical judgement and a reason, so it is
+         not. Both are guarded now. */
+      if (roRefuse()) return false;
+      why = String(why || '').trim();
+      if (!why) return false;
+      const d = A().data;
+      d.shared = d.shared || {};
+      d.shared.mdResolved = d.shared.mdResolved || {};
+      d.shared.mdResolved[mdTriggerKey(cid, t)] = {
+        why: why.slice(0, 400),
+        by: (A().profile || {}).name || '',
+        at: new Date().toISOString(),
+        // What was resolved, copied in. The server re-derives triggers on
+        // every run; if one later disappears or changes shape, the audit
+        // record still says what the person was looking at when they cleared
+        // it, which is the whole point of keeping it.
+        forDate: (t && t.date) || '', forKind: (t && t.kind) || '',
+        forDetail: String((t && t.detail) || '').slice(0, 220)
+      };
+      if (typeof window.queueSave === 'function') window.queueSave();
+      if (typeof showToast === 'function') showToast('Marked as addressed.');
+      repaintMd();
+      return true;
+    } catch (e) { return false; }
+  }
+  function clearMdResolved(cid, t) {
+    try {
+      if (roRefuse()) return;
+      const d = A().data;
+      if (!d.shared || !d.shared.mdResolved) return;
+      delete d.shared.mdResolved[mdTriggerKey(cid, t)];
+      if (typeof window.queueSave === 'function') window.queueSave();
+      if (typeof showToast === 'function') showToast('Back on the board.');
+      repaintMd();
+    } catch (e) {}
+  }
+  function repaintMd() {
+    try { if (typeof window.renderMdKpi === 'function') window.renderMdKpi(); } catch (e) {}
+    try { if (typeof window.renderMdRows === 'function') window.renderMdRows(); } catch (e) {}
+    try { if (typeof window.renderMdDetail === 'function') window.renderMdDetail(); } catch (e) {}
+    try { if (typeof renderMdTable === 'function') renderMdTable(); } catch (e) {}
+  }
+  /* The prompt. Required means required: an empty reason re-asks rather than
+     saving a blank one, because a blank reason in an audit file reads as a
+     clearance nobody can account for. */
+  function askMdResolved(cid, t, prev) {
+    rdDialog({
+      title: 'Why is this already addressed?',
+      body: 'This is kept with your name and today\u2019s date, and it is what we would ' +
+            'show an auditor who asks why the board stopped counting it. Say what was done.',
+      input: prev || '',
+      ok: 'Mark addressed'
+    }).then(function (v) {
+      if (v === null) return;                       // cancelled
+      if (!String(v || '').trim()) { askMdResolved(cid, t, v); return; }
+      setMdResolved(cid, t, v);
+    });
+  }
+
   function mdAddTodo(cid) {
     try {
       const r = (typeof _mdRows === 'function' ? _mdRows() : []).filter(function (x) { return x.cid === cid; })[0];
@@ -3565,8 +3804,7 @@
     });
     $$('[data-csm]', host).forEach(function (tr) {
       const go = function () { try { if (window.openCSMDetail) openCSMDetail(tr.dataset.csm); } catch (e) {} };
-      tr.addEventListener('click', go);
-      tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+      onRowOpen(tr, go);
     });
   }
   function installTeamTable() {
@@ -4236,7 +4474,7 @@
           (cov.since ? '<span class="rd-sub">since ' + esc(fmtShort(cov.since)) + '</span>' : '') + '</p>'
         : '') +
       (note
-        ? covNoteHtml(note)
+        ? covNoteHtml(note, c)
         : (cov && cov.note ? '<p class="rd-ws-quiet">' + esc(cov.note) + '</p>'
                            : quiet('No coverage note for this client yet. '
                                  + 'Whoever covers would be starting from the Hub alone.'))) +
@@ -4260,16 +4498,45 @@
       return mine.filter(function (n) { return n.csmId === owner; })[0] || mine[0];
     } catch (e) { return null; }
   }
-  function covNoteHtml(n) {
+  function covNoteHtml(n, c) {
     const row = function (label, v) {
       return v ? '<div class="rd-kv"><dt>' + esc(label) + '</dt><dd>' + esc(v) + '</dd></div>' : '';
     };
     const body = row('Caregivers', n.cg) + row('Family contact', n.fam) +
                  row('Watch for', n.concerns) + row('Coming up', n.upcoming) +
                  row('Notes', n.notes);
+    /* THE DATE NEVER APPEARED. This read n.savedAt; V1 writes updatedAt on a
+       coverage note and savedAt on exactly one other record type, a KPI. So
+       the clause has been silently false since it was written and every
+       coverage note has shown "Written by Emily Willson" with no date on it.
+
+       Courtney asked for the date by name on 3 Dec -- "in coverage, we could
+       just put a date of the last time something was updated" -- because of
+       how she wants the note worked: "say she was out for a couple of days
+       in October and then has a couple in November. 90% of her clients might
+       have nothing that changed. But a challenging one might need a full
+       overhaul in that time." You cannot make that judgement without
+       knowing when the note was last touched.
+
+       And the age, not just the date, because V1 already decides what old
+       means: COV_STALE_DAYS is 60, and a note written before a Pulse flag
+       was raised is stale whatever its age. covState() is V1's own function
+       and the Coverage page's own rule, so it is asked rather than
+       re-derived here -- the two pages cannot then disagree about whether
+       one note is ready. */
+    const when = n.updatedAt || n.savedAt || '';
+    let age = '';
+    try {
+      const st = (c && typeof window.covState === 'function') ? covState(c) : null;
+      if (st && st.state === 'stale' && st.why) age = ' \u00b7 ' + st.why;
+    } catch (e) {}
     return (body || quiet('The note is on file but empty.')) +
-      (n.csmName ? '<p class="rd-ws-quiet">Written by ' + esc(n.csmName) +
-        (n.savedAt ? ' \u00b7 ' + esc(fmtShort(String(n.savedAt).slice(0, 10))) : '') + '</p>' : '');
+      (n.csmName || when
+        ? '<p class="rd-ws-quiet' + (age ? ' rd-cov-stale' : '') + '">' +
+          (n.csmName ? 'Written by ' + esc(n.csmName) : 'Written') +
+          (when ? ' \u00b7 ' + esc(fmtShort(String(when).slice(0, 10))) : '') +
+          esc(age) + '</p>'
+        : '');
   }
 
   function wsSnapshot(c) {
@@ -5609,6 +5876,49 @@
   }
 
   // Calm Control: a category with nothing in it produces NO card at all.
+  /* ── YOUR OWN PTO, ON YOUR OWN HOME PAGE ──────────────────────────────
+     Courtney, 3 Dec, describing the workflow she wants:
+
+       "Emily's going on PTO. The hub realises that because it's keeping an
+        eye on her calendar, and in her home section under needs attention I
+        would say please have a needs attention at the top that says you have
+        PTO coming up in a week. Please make sure your coverage plan is up to
+        date."
+
+     Most of this already existed and was pointed at the wrong person.
+     TributePTO.readiness() has computed exactly this since October -- "flag
+     5 business days before PTO starts if either the covering CSM or the
+     coverage note is missing" -- but its only reader is v2-metrics.js, which
+     is Courtney's own management page. So the manager could see that Emily
+     was not ready and Emily could not. The computation is reused rather than
+     rewritten; all that is added is the CSM's own view of it.
+
+     CACHED, BECAUSE THE SIGNAL ROW IS SYNCHRONOUS. build() is an async
+     server read and attentionSignals() runs on every tick. Kicked once per
+     session, repainted when it lands. A fetch that fails leaves no tile
+     rather than a reassuring one: silence from a calendar we could not read
+     is not "no PTO booked", which is the rule this file applies to every
+     other source. */
+  let _ptoRows = null, _ptoKicked = false;
+  function ensurePto() {
+    if (_ptoKicked || !window.TributePTO || !A().ready) return;
+    _ptoKicked = true;
+    try {
+      Promise.resolve(TributePTO.build(4)).then(function (p) {
+        _ptoRows = TributePTO.readiness((p && p.away) || []);
+        _attnKey = '';                       // let the row repaint with it
+        try { renderAttention(); } catch (e) {}
+      }).catch(function () { _ptoRows = null; });
+    } catch (e) { _ptoRows = null; }
+  }
+  function myPtoGap() {
+    const pid = (A().profile || {}).id;
+    if (!pid || !_ptoRows) return null;
+    /* readiness() already returns only entries inside the horizon that are
+       NOT ready, so matching the profile is the whole filter. */
+    return _ptoRows.filter(function (r) { return r.profileId === pid; })[0] || null;
+  }
+
   function attentionSignals() {
     const app = A();
     const out = [];
@@ -5643,6 +5953,34 @@
        caseload 16 + 6 = 22, a number that appears nowhere else on the Hub.
        Clients opens on Needs attention, so the badge is that tab's count and
        the list under it holds exactly that many, which is her third rule. */
+    /* UNDER change of condition, above the cadence counts. It is a deadline
+       with a date on it rather than a backlog, and it is the only item here
+       that stops being actionable once it passes. */
+    try {
+      ensurePto();
+      const pto = myPtoGap();
+      if (pto) {
+        /* THE NUMBER IS THE ROWS YOU GET, which is the rule every other tile
+           on this row obeys. A countdown would have read well and broken it:
+           "5" on a tile that opens a page with three clients on it is the
+           fault this row was rebuilt to remove. So the count is what is
+           missing and the DATE goes in the subtitle, where it still arrives
+           a week ahead, which is what she asked for.
+
+           SAY WHICH HALF IS MISSING, too. "Update your coverage plan" is not
+           an instruction when the plan is done for nine clients and absent
+           for one. */
+        const when = 'Your PTO starts ' + fmtShort(pto.start);
+        if (pto.missingCover) {
+          out.push({ n: pto.missingCover, label: pto.missingCover === 1
+                       ? 'Client with nobody to cover' : 'Clients with nobody to cover',
+                     sub: when, tone: 'warn', go: 'coverage' });
+        } else {
+          out.push({ n: 1, label: 'Coverage note not written',
+                     sub: when, tone: 'warn', go: 'coverage' });
+        }
+      }
+    } catch (e) {}
     if (bad.length) out.push({
       n: bad.length, label: bad.length === 1 ? 'Client needs action' : 'Clients need action',
       sub: bad.slice(0, 2).map(function (c) { return String(c.name).split(' ')[0]; }).join(', ') +
@@ -5692,7 +6030,7 @@
     });
     const md = app.maryland;
     if (md && Array.isArray(md.rows) && $('#nav-md') && $('#nav-md').style.display !== 'none') {
-      const f = md.rows.filter(function (r) { return r.assessmentStatus === 'overdue' || r.assessmentStatus === 'none on file' || r.reassessmentCount > 0; }).length;
+      const f = md.rows.filter(function (r) { return r.assessmentStatus === 'overdue' || r.assessmentStatus === 'none on file' || mdOpenTriggers(r).length > 0; }).length;
       if (f) out.push({ n: f, label: 'Compliance gaps', sub: 'Maryland requirements', tone: 'bad', go: 'md' });
     }
     return out;
@@ -6021,7 +6359,14 @@
                             set up. */
                          step: /being set up|on hold|pending discharge|in hospital|in facility|processing/i.test(ex.text)
                                  ? 'Check where Viv has got to'
-                               : /no visit on record|visit overdue/i.test(ex.text) ? 'Schedule in-person visit'
+                               /* "No visit recorded since 1 Oct" is the same
+                                  obligation as "No visit on record" -- only
+                                  the claim differs, not the next step. Without
+                                  the second spelling these rows fell through
+                                  to "Book it or defer it", which is advice for
+                                  a cadence slipping, not for a visit nobody
+                                  can find. */
+                               : /no visit (on record|recorded)|visit overdue/i.test(ex.text) ? 'Schedule in-person visit'
                                : /touchpoint/i.test(ex.text) ? 'Check-in call or email'
                                : /^visit due/i.test(ex.text) ? 'Confirm the visit is booked'
                                : ex.tone === 'bad' ? 'Book it or defer it' : 'Get it in the diary',
@@ -6330,11 +6675,7 @@
     const moreBtn = $('.rd-td-more', el);
     if (moreBtn) moreBtn.addEventListener('click', function () { _todayAll = !_todayAll; renderToday(); });
     $$('.rd-td-r[data-cid]', el).forEach(function (r) {
-      const go = function () { openClient(r.dataset.cid); };
-      r.addEventListener('click', go);
-      r.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); }
-      });
+      onRowOpen(r, function () { openClient(r.dataset.cid); });
     });
   }
 
@@ -6674,6 +7015,15 @@
     ['data-mdtodo', 'add a Maryland to-do']
   ];
   const RO_NOTE = 'rd-ro-note';
+  /* Refuse AND say why. roActive() only answers the question; a write that
+     silently did nothing in a view-as session is the worst of both, because
+     the person believes they recorded something. V1 owns the explanation
+     (_viewAsRefuse renders the unlock banner), so this calls it. */
+  function roRefuse() {
+    if (!roActive()) return false;
+    try { if (typeof window._viewAsRefuse === 'function') window._viewAsRefuse(); } catch (e) {}
+    return true;
+  }
   function roActive() {
     try { return typeof window.writesBlocked === 'function' && !!window.writesBlocked(); }
     catch (e) { return false; }
@@ -7167,18 +7517,54 @@
     }, 90);
   }
 
+  /* OPENING A CLIENT FROM A FLAG, which is the whole point of the flag.
+     Julia, 3 Dec: "I want to click on it and be able to see what's going on
+     and then resolve it or do the follow-up from there." Emily, same call:
+     "I couldn't really click on and open things."
+
+     The old version failed for a reason that is invisible from the outside.
+     It decided whether the client was on screen by asking
+
+         document.getElementById('cm-det-' + id)
+
+     but ensureCompat() creates exactly that node, hidden, inside #rd-compat
+     for every client the workspace has ever touched. So for a client already
+     primed, the test said "it is here" when nothing of it was on the page.
+     It then skipped the list reset AND called toggleClientDetail(id), which
+     dutifully expanded a node parked in a display:none holder. The page
+     changed to Clients and nothing opened. A node existing is not a node
+     being visible, and that is the entire bug.
+
+     It also went through V1's toggleClientDetail rather than V2's
+     selectClient, so even when it worked it opened the old inline detail
+     rather than the client workspace -- the page with the cadence, the
+     contact and the reason on it, which is what she is asking to land on.
+
+     Now: find the client in the data, not in the DOM; widen the view if the
+     current tab would hide it; then select it through the one function that
+     owns selection. One frame to let the Clients page mount, and no second
+     timeout racing the first. */
   function openClient(id) {
+    if (!id) return;
     const nv = $('.nav-item[data-page="clients"]');
     if (nv) nv.click();
-    setTimeout(function () {
-      if (!document.getElementById('cm-det-' + id)) { _view = 'all'; renderTrackerList(); }
-      setTimeout(function () {
-        const det = document.getElementById('cm-det-' + id);
-        if (det && det.style.display === 'none' && window.toggleClientDetail) toggleClientDetail(id);
-        const row = det && det.closest ? det.closest('.rd-cl-row') : null;
-        if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }, 100);
-    }, 100);
+    requestAnimationFrame(function () {
+      const known = (A().fn.get('clients') || []).some(function (c) { return c.id === id; });
+      if (!known) {
+        /* Not this profile's client. Saying so is the only honest option:
+           silently landing on the Clients page is what made this look
+           broken in the first place. */
+        rdDialog({ title: 'That client is not in this caseload',
+                   body: 'The flag refers to a client who is not on the profile you have open. ' +
+                         'Switch profile, or open them from the Clients list.' });
+        return;
+      }
+      // trackerRows() is the view's own filter, so this asks the question the
+      // list will ask rather than guessing from the tab name.
+      if (!trackerRows().some(function (r) { return r.c && r.c.id === id; })) _view = 'all';
+      renderTrackerList();
+      selectClient(id);
+    });
   }
 
   let palSel = 0, palRows = [];
@@ -7449,12 +7835,84 @@
   let _dirty = new Set();
   let _firstSwapDone = false;
 
+  /* ── A NEW PROFILE IS A NEW SESSION ───────────────────────────────────
+     Courtney, 3 Dec: "see how it glitches and shows your last page that you
+     were on? So if you go back to Julia's profile, it's gonna bring up my
+     stuff on her profile. Until you reset it."
+
+     She is describing this layer, not V1. Everything the layer remembers
+     about what you are looking at lives in module-scope `let`s inside the
+     IIFE -- which client is selected, which tab, which section of the client
+     page, which Maryland view, which Team panel, which Today filter. V1's
+     launchProfile() resets P, the hub, the market and Julia's filter, and
+     reloads the shared document. It cannot reset any of ours, because it has
+     never heard of them. So they survived the switch intact: open a client
+     as Courtney, switch to Julia, and _selected still held Courtney's client
+     id, so the split pane rendered Courtney's client on Julia's page.
+
+     compatHost() already had exactly this instinct -- "A role switch must not
+     leave the previous profile's client ids in the document" -- but it only
+     clears the hidden compat host, and only on the isCSC branch. The view
+     state needed the same rule, so it gets it here, in one place, keyed the
+     same way.
+
+     The render CACHE keys (_attnKey, _todayKey, _nextKey, _syncKey) are
+     content-derived, so they change on their own when the caseload changes
+     and are not the fault here. They are cleared anyway: two CSMs with the
+     same counts and the same client names is unlikely, not impossible, and a
+     suppressed repaint is a silent failure. */
+  let _stateProfile = null;
+  function resetViewState() {
+    // What you are looking at.
+    _selected = null; _section = 'overview'; _showAdmin = false;
+    _view = 'attention';
+    _sortKey = ''; _sortDir = 'asc';
+    // Per-page filters, each of which belonged to the previous person.
+    _todayFilter = ''; _todayAll = false;
+    _mdView = 'mine'; _mdGroup = '';
+    _teamPanel = ''; _teamWho = 'csm';
+    _s30Who = 'all'; _actFilter = 'all';
+    _ltcShowDischarged = false;
+    // The PTO read is per person: Courtney's own calendar must not warn
+    // Julia about Courtney's holiday.
+    _ptoRows = null; _ptoKicked = false;
+    // Repaint guards, so nothing is suppressed as "already drawn".
+    _attnKey = ''; _todayKey = ''; _nextKey = ''; _syncKey = '';
+    _attnPainted = false;
+    try { syncSplitPanes(); } catch (e) {}
+    /* Clearing _selected hides the pane; it does not empty it. Measured in
+       the prototype on 3 Dec: after switching from Emily to Julia the pane
+       carried "no-ws" and still held Emily's client's markup, name and all.
+       Invisible, and one class toggle away from being visible -- which is
+       the same shape as the duplicate-id defect compatHost() exists to stop.
+       A pane that is not showing anybody should not be holding anybody. */
+    try { renderWorkspace(); } catch (e) {}
+    /* And the address bar, which was still #clients/<Emily's client> under
+       Julia's profile. On reload the router would replay that route into a
+       caseload it does not belong to. Replace rather than push: the previous
+       person's client is not a place this person should be able to go Back
+       to. */
+    try {
+      if (window.TributeRouter && /#clients\//.test(location.hash)) {
+        TributeRouter.push({ page: 'clients', client: null, section: null, layer: null }, true);
+      }
+    } catch (e) {}
+  }
+  function profileGuard() {
+    const pid = (A().profile || {}).id || null;
+    if (pid === _stateProfile) return false;
+    _stateProfile = pid;
+    resetViewState();
+    return true;
+  }
+
   function tick(reason) {
     const t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     perf.ticks++;
     perf.byReason[reason] = (perf.byReason[reason] || 0) + 1;
     _decorating = true;
     try {
+      profileGuard();
       rebuildNav();
       tidyNav();
       mountTop();
@@ -7527,8 +7985,31 @@
     window.showPage = wrapped;
   }
 
+  /* The guard in tick() is the safety net; this is the trigger. tick() only
+     wakes on a mutation, so without this the first paint of the new profile
+     could still carry the previous one's selection for a frame. V1's
+     launchProfile is async and awaits loadDataFromFile, so clearing before
+     it runs is both early enough and safe: there is nothing of the new
+     profile to clear yet. */
+  function hookProfileSwitch() {
+    const orig = window.launchProfile;
+    if (typeof orig !== 'function' || orig.__rdProfile) return;
+    const wrapped = function () {
+      /* Clear now, and leave _stateProfile null so the guard in tick() still
+         fires for the profile actually being opened. P has not changed yet
+         at this point -- launchProfile is what changes it -- so asking who
+         the profile is here would answer with the one being left. */
+      try { resetViewState(); } catch (e) {}
+      _stateProfile = null;
+      return orig.apply(this, arguments);
+    };
+    wrapped.__rdProfile = true;
+    window.launchProfile = wrapped;
+  }
+
   function boot() {
     mountPalette();
+    hookProfileSwitch();
     hookShowPage();
     installVivOrder();
     installReadOnlyMarks();
@@ -7567,6 +8048,15 @@
        there is one function and the other file asks it. */
     effCad: effCad,
     cadSource: cadSource,
+    /* THE MARYLAND REASSESSMENT RULE, EXPORTED, for the same reason as the
+       cadence above it: workflows.js draws the board and this file owns what
+       "still owed" means. Two copies of that definition is how a KPI and the
+       list under it come to disagree, and this is the one about to be
+       audited. */
+    mdOpenTriggers: mdOpenTriggers,
+    mdResolvedFor: mdResolvedFor,
+    askMdResolved: askMdResolved,
+    clearMdResolved: clearMdResolved,
     select: function (cid) { if (_selected !== cid) selectClient(cid); },
     deselect: function () { if (_selected) deselectClient(); },
     // v2-onboarding.js calls this after a proof is saved or a tick removed,

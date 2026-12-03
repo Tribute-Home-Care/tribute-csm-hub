@@ -78,9 +78,25 @@ ok('...and the pane is hidden rather than left holding nothing',
 // a selection and the client page rendered into a hidden pane, blank.
 ok('one function owns both pane classes',
    /function syncSplitPanes\(\) \{[\s\S]{0,260}toggle\('no-ws', !_selected\);[\s\S]{0,80}toggle\('has-sel', !!_selected\);/.test(CODE));
+/* COUNTED, NOT PINNED. This used to assert `=== 3`, which is a census of the
+   call sites on the day it was written rather than the rule it exists to
+   enforce. It failed on 3 Dec for a change that OBEYED the rule -- the
+   profile-switch reset clears _selected and calls syncSplitPanes -- and in
+   doing so it drew attention to a fourth path that did NOT: renderTrackerList
+   drops a selection whose client has left the current view, and had been
+   leaving has-sel behind since syncSplitPanes runs at the top of that
+   function and the drop happens further down.
+
+   So the assertion asks the real question now: every place that assigns
+   _selected must sync the panes. Declaration excluded; the pair inside
+   resetViewState and the drop in renderTrackerList included. */
+const selWrites = (CODE.match(/(?<!let )_selected = /g) || []).length;
+const syncCalls = (CODE.match(/syncSplitPanes\(\);/g) || []).length;
 ok('...and every path that changes the selection calls it',
-   (CODE.match(/syncSplitPanes\(\);/g) || []).length === 3 &&
+   syncCalls >= selWrites - 1 &&   // resetViewState assigns twice, syncs once at the end
    !/classList\.add\('has-sel'\)/.test(CODE) && !/classList\.remove\('has-sel'\)/.test(CODE));
+ok('...including the path that drops a client that left the view',
+   /_selected = null;\n      syncSplitPanes\(\);/.test(CODE));
 
 // The 760px measure is right for one column of prose and wrong for a pair:
 // applied to Summary it halved both columns, so on a wide screen Contacts and
@@ -100,9 +116,28 @@ ok('...and the name comes from the live view, not a label frozen at selection',
    /function viewName\(\) \{[\s\S]{0,180}VIEWS\.filter/.test(CODE));
 // _view, the search and the tier are never cleared by opening a client, which
 // is the whole reason Back can return to the same tab and filter.
+/* SCOPED TO selectClient, which is what it always meant. The old test sliced
+   the file from `function selectClient` to the END and banned the string
+   anywhere after it, so it broke when resetViewState -- defined 5,000 lines
+   later, and about switching PROFILE, not selecting a client -- legitimately
+   set the view back to its landing tab. Read the function, not the rest of
+   the file. */
+const selBody = CODE.slice(CODE.indexOf('function selectClient'),
+                           CODE.indexOf('function deselectClient'));
 ok('opening a client does not reset the view or the filters',
-   !/_view = 'attention';/.test(CODE.slice(CODE.indexOf('function selectClient'))) &&
+   !/_view = /.test(selBody) && !/_sortKey = /.test(selBody) &&
    /function selectClient\(cid\) \{\n    _selected = cid;\n    _section = 'overview';/.test(CODE));
+/* THE ONE EXCEPTION, AND WHY IT IS NOT ONE. openClient -- the Home flag route,
+   Julia's "click on it and see what's going on" -- widens the view when the
+   flagged client is not in the tab currently open. It has to: tick() re-runs
+   renderTrackerList on every mutation, and renderTrackerList drops a
+   selection whose client is not in trackerRows(). Leaving the tab alone
+   meant the client page opened and then vanished on the next tick, which is
+   the other half of what Emily reported. searchClients has set _view = 'all'
+   for the same reason since it was written. */
+ok('...but opening a flagged client widens the view so the list can hold it',
+   /if \(!trackerRows\(\)\.some\(function \(r\) \{ return r\.c && r\.c\.id === id; \}\)\) _view = 'all';/.test(CODE));
+ok('...and only when it has to', /trackerRows\(\)\.some[\s\S]{0,60}_view = 'all';\n      renderTrackerList\(\);/.test(CODE));
 
 // ── prev / next ───────────────────────────────────────────────────────────
 ok('Prev and Next are read from the list as it stands',

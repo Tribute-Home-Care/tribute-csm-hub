@@ -81,7 +81,22 @@ ok('the coverage card is always on the page',
    /out \+= block\('Coverage', body\);/.test(CODE));
 ok('...naming whoever is covering, when somebody is',
    /cov && \(cov\.coveredBy \|\| cov\.to\)/.test(CODE));
-ok('...showing the note itself when there is one', /\? covNoteHtml\(note\)/.test(CODE));
+ok('...showing the note itself when there is one', /\? covNoteHtml\(note, c\)/.test(CODE));
+/* AND WHEN IT WAS WRITTEN, which never rendered: this read n.savedAt and V1
+   writes updatedAt on a coverage note (savedAt exists on exactly one other
+   record type, a KPI). So the clause was silently false and every note read
+   "Written by <name>" with no date. Courtney asked for the date by name on
+   3 Dec, because of how she wants the note worked: most clients change
+   nothing between two absences and one needs a full overhaul, and you cannot
+   tell which without knowing when it was last touched. */
+ok('...and when, read from the field V1 actually writes',
+   /const when = n\.updatedAt \|\| n\.savedAt \|\| '';/.test(CODE) && !/n\.savedAt \? ' /.test(CODE));
+/* The age too, from V1's own covState -- 60 days, or a Pulse flag raised
+   since the note was written. Asked rather than re-derived, so the client
+   page and the Coverage page cannot disagree about whether a note is ready. */
+ok('...with V1\u2019s own staleness rule rather than a second one',
+   /typeof window\.covState === 'function'\) \? covState\(c\) : null;/.test(CODE) &&
+   /if \(st && st\.state === 'stale' && st\.why\) age = /.test(CODE));
 ok('...and saying so plainly when there is not',
    /No coverage note for this client yet\./.test(CODE));
 /* One note per client, and it is the OWNER's: a covering CSM's own note
