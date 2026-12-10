@@ -6032,7 +6032,10 @@
     try { td = A().fn.get('todos') || []; cl = A().fn.get('clients') || []; } catch (e) { return; }
     const nameOf = {};
     cl.forEach(function (c) { nameOf[c.id] = c.name; });
-    const order = td.filter(function (t) { return !t.done; })
+    // V1's order: the generated rows, then open, then done.
+    let gen = [];
+    try { gen = hubTodos(); } catch (e) { gen = []; }
+    const order = gen.concat(td.filter(function (t) { return !t.done; }))
       .concat(td.filter(function (t) { return t.done; }));
     const items = $$('.todo-item', host);
     if (items.length !== order.length) return;
@@ -6061,21 +6064,146 @@
     });
   }
 
+  /* ── WHAT THE HUB PUTS ON THE TO-DO LIST ITSELF ───────────────────────
+     Courtney, 24 Nov: "If they are working on something, can it
+     automatically go onto their to do list?" Andrew, 10 Dec: yes, and the
+     rest of what the Hub already knows a CSM has taken on.
+
+     Today's list is what is NEW and not yet sorted. This is the other half:
+     what somebody has said they are dealing with, which until now left
+     Today's list and sat only in Following up, where nothing asked for it
+     again. So none of this repeats a row of Today's list, which is the
+     reason V1's own generated rows are still kept out of this card.
+
+       Working on it   a Pulse flag or a cadence row sorted that way
+       For your 1:1    one sorted as "Raising in the 1:1"
+       Maryland        a requirement not met on one of this CSM's clients
+       Before your PTO cover or coverage notes missing, five business days out
+       Scribe          a draft waiting to be reviewed
+
+     NOT STORED. Each row is derived on every render and leaves when the fact
+     behind it moves: the flag is re-sorted, the requirement is met, the
+     draft is reviewed. Ticking one records the outcome on the client like
+     any to-do and then sets the row aside for good; the id carries the date
+     the thing was sorted, so a later flag on the same client is a new row.
+
+     The ids start "gen:" because that is how V1 knows a row has no stored
+     copy: no delete button, and a snooze is a skip with an end date. */
+  const HUB_TODO = 'gen:hub:';
+  function hubTodos() {
+    const out = [], today = todayISO();
+    let cl = [];
+    try { cl = (A().fn.get('clients') || []).filter(function (c) { return !c.isOffice; }); } catch (e) { return out; }
+    const first = function (t) { return pulseFirst(String(t || '')) || String(t || ''); };
+    const WORDS = { aware_working: ['Working on it', 'Follow up: '], aware_1to1: ['For your 1:1', 'Raise in your 1:1: '] };
+    cl.forEach(function (c) {
+      const a = c.pulseAck, w = a && WORDS[a.state];
+      if (w && pulseFor(c)) {
+        out.push({ id: HUB_TODO + 'pulse:' + c.id + ':' + String(a.at || '').slice(0, 19), clientId: c.id,
+                   source: w[0], priority: 'normal', due: today,
+                   text: w[1] + (first(a.forHeadline) || first((pulseFor(c) || {}).headline) || 'the Pulse flag') });
+      }
+      Object.keys(ROW_ACK_KINDS).forEach(function (k) {
+        const ra = rowAckFor(c, k), rw = ra && WORDS[ra.state];
+        if (!rw) return;
+        out.push({ id: HUB_TODO + 'row:' + c.id + ':' + k + ':' + String(ra.at || '').slice(0, 19), clientId: c.id,
+                   source: rw[0], priority: 'normal', due: today,
+                   text: rw[1] + (ra.forText || ROW_ACK_NAMES[k] || k) });
+      });
+      try {
+        const sc = (window.TributeScribeReview && c.vivId && TributeScribeReview.cached(c.vivId)) || [];
+        sc.filter(function (e) { return e.status === 'ready' || e.status === 'review_in_progress'; }).forEach(function (e) {
+          out.push({ id: HUB_TODO + 'scribe:' + e.id, clientId: c.id, source: 'Scribe', priority: 'normal', due: today,
+                     text: 'Review the Scribe draft' + (e.occurredAt ? ' from ' + fmtShort(e.occurredAt) : '') });
+        });
+      } catch (e) {}
+    });
+    try {
+      const pto = myPtoGap();
+      if (pto) out.push({ id: HUB_TODO + 'pto:' + String(pto.start || ''), source: 'Before your PTO', priority: 'high', due: today,
+        text: 'Your PTO starts ' + fmtShort(pto.start) + ': ' + (pto.missingCover
+          ? plural(pto.missingCover, 'client') + ' with nobody to cover'
+          : 'write your coverage notes') });
+    } catch (e) {}
+    /* Maryland, only once the board's own data is in hand. It is asked for
+       on Home for a Maryland profile (see installTodos); nobody else's page
+       pays for a read they have no use for. */
+    try {
+      if (typeof _mdData !== 'undefined' && _mdData && typeof _mdRows === 'function') {
+        _mdRows().filter(mdOwn).forEach(function (r) {
+          const st = mdStates(r);
+          const miss = mdRegs().filter(function (g) { return st[g[0]] === false; })
+            .map(function (g) { return MD_SHORT[g[0]] || g[0]; });
+          if (!miss.length) return;
+          out.push({ id: HUB_TODO + 'md:' + r.cid + ':' + miss.join('+').toLowerCase().replace(/[^a-z0-9+]+/g, '-'),
+                     clientId: mdClientId(r.cid) || '', source: 'Maryland', priority: 'high', due: today,
+                     text: 'Maryland, not met: ' + miss.join(', ') + (mdClientId(r.cid) ? '' : ' \u00b7 ' + (r.name || '')) });
+        });
+      }
+    } catch (e) {}
+    return out.filter(function (t) {
+      try { return !(typeof _todoSkipped === 'function' && _todoSkipped(t.id)); } catch (e) { return true; }
+    });
+  }
+  const ROW_ACK_NAMES = { visit: 'the overdue visit', touchpoint: 'the overdue touchpoint', careconvo: 'the care conversation' };
+  /* Run fn with V1's generatedTodos answering from the Hub's list. A function
+     declaration's global binding IS its window property, so the bare calls
+     inside V1's renderTodos and openTodoFinish see the swap. Restored in a
+     finally: Today's list and the counts still ask V1's own. */
+  function withHubTodos(fn, self, args) {
+    const gen = window.generatedTodos;
+    if (typeof gen === 'function') window.generatedTodos = hubTodos;
+    try { return fn.apply(self, args); }
+    finally { if (typeof gen === 'function') window.generatedTodos = gen; }
+  }
+  let _mdTodoAsked = false;
   function installTodos() {
     if (typeof window.renderTodos !== 'function' || window.renderTodos.__rd) return;
     const orig = window.renderTodos;
     const wrapped = function () {
-      const gen = window.generatedTodos;
-      if (typeof gen === 'function') window.generatedTodos = function () { return []; };
-      try { return orig.apply(this, arguments); }
-      finally {
-        if (typeof gen === 'function') window.generatedTodos = gen;
-        try { linkTodoClients(); } catch (e) {}
-      }
+      /* A Maryland CSM's board is read once, here, so its unmet requirements
+         can be listed without the Maryland page ever being opened. */
+      try {
+        const hubs = [].concat((A().profile || {}).hub || []);
+        if (!_mdTodoAsked && hubs.indexOf('MD') > -1 && typeof _mdData !== 'undefined' && !_mdData &&
+            typeof window.renderMd === 'function') {
+          _mdTodoAsked = true;
+          Promise.resolve(window.renderMd()).then(function () { try { window.renderTodos(); } catch (e) {} }, function () {});
+        }
+      } catch (e) {}
+      try { return withHubTodos(orig, this, arguments); }
+      finally { try { linkTodoClients(); } catch (e) {} }
     };
     wrapped.__rd = true;
     wrapped.original = orig;
     window.renderTodos = wrapped;
+    /* Opening, finishing and snoozing all look the row up through
+       generatedTodos, so they are given the same list the card was drawn
+       from. Finishing one of the Hub's rows also sets it aside: the fact
+       behind it has not moved (the flag is still "Working on it"), so
+       without this a ticked row would be back on the next render. */
+    ['openTodoFinish', 'snoozeTodo'].forEach(function (name) {
+      const f = window[name];
+      if (typeof f !== 'function' || f.__rd) return;
+      const w = function () { return withHubTodos(f, this, arguments); };
+      w.__rd = true; window[name] = w;
+    });
+    const fin = window.finishTodo;
+    if (typeof fin === 'function' && !fin.__rd) {
+      const w = function () {
+        let t = null;
+        try { t = (typeof _todoFinishing !== 'undefined') ? _todoFinishing : null; } catch (e) {}
+        const r = withHubTodos(fin, this, arguments);
+        try {
+          if (t && String(t.id).indexOf(HUB_TODO) === 0 && typeof _todoSkip === 'function') {
+            _todoSkip(t.id);
+            window.renderTodos();
+          }
+        } catch (e) {}
+        return r;
+      };
+      w.__rd = true; window.finishTodo = w;
+    }
   }
 
   /* ── CASELOAD HEALTH, IN THE LAYER ────────────────────────────────────
@@ -8573,6 +8701,7 @@
     // Per-page filters, each of which belonged to the previous person.
     _todayFilter = ''; _todayAll = false;
     _mdView = 'mine'; _mdGroup = '';
+    _mdTodoAsked = false;                        // the next person's board, not this one's
     _teamPanel = ''; _teamWho = 'csm';
     _s30Who = 'all'; _actFilter = 'all';
     _ltcShowDischarged = false;

@@ -169,5 +169,77 @@ console.log('\n--- one email is one touchpoint (Julia, 3 Dec) ---');
   ok('...and a person\'s own touchpoints are never in question', /t\.source==='auto'&&\(t\.date<cutoff\|\|/.test(HUB));
 }
 
+console.log('\n--- what the Hub puts on the to-do list itself (Courtney, 24 Nov) ---');
+{
+  const today = '2026-12-10';
+  const todayISO = () => today, fmtShort = (d) => String(d).slice(0, 10), plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  const pulseFirst = (h) => String(h || '').split('. ')[0];
+  const clients = [
+    { id: 'a', vivId: 'va', pulseAck: { state: 'aware_working', at: '2026-12-03T17:00:00.000Z', forHeadline: 'Daughter is away. Second sentence.' } },
+    { id: 'b', vivId: 'vb', pulseAck: { state: 'aware_1to1', at: '2026-12-04T10:00:00.000Z', forHeadline: 'Intake dropped' } },
+    { id: 'c', vivId: 'vc', pulseAck: { state: 'aware_none', at: '2026-12-04T10:00:00.000Z' } },
+    { id: 'd', vivId: 'vd' },
+    { id: 'e', vivId: 've', pulseAck: { state: 'aware_working', at: '2026-11-01T10:00:00.000Z' } },   // the flag has gone
+    { id: 'o', vivId: 'vo', isOffice: true, pulseAck: { state: 'aware_working', at: 'x' } }
+  ];
+  const pulse = { va: { headline: 'x' }, vb: { headline: 'y' }, vc: { headline: 'z' }, vd: { headline: 'w' } };
+  const pulseFor = (c) => pulse[c.vivId] || null;
+  const A = () => ({ fn: { get: () => clients }, profile: { name: 'Me', hub: 'MD' } });
+  const ROW_ACK_KINDS = { visit: 1, touchpoint: 1, careconvo: 1 };
+  const rowAckFor = (c, k) => (c.id === 'd' && k === 'visit') ? { state: 'aware_working', at: '2026-12-05T09:00:00.000Z', forText: 'Visit overdue 12 days' } : null;
+  let pto = { start: '2026-12-22', missingCover: 2 };
+  const myPtoGap = () => pto;
+  const window = { TributeScribeReview: { cached: (v) => v === 'vd' ? [{ id: 'enc1', status: 'ready', occurredAt: '2026-12-08' }, { id: 'enc2', status: 'committed' }] : null } };
+  const TributeScribeReview = window.TributeScribeReview;
+  let _mdData = { rows: [] };
+  const _mdRows = () => [{ cid: 'vd', name: 'D', csm: 'Me' }, { cid: 'zz', name: 'Other CSM client', csm: 'Them' }, { cid: 'va', name: 'A', csm: 'Me' }];
+  const mdOwn = (r) => r.csm === 'Me';
+  const mdStates = (r) => r.cid === 'vd' ? { initial: false, weekly: false, cadence: true, molst: 'na', careplan: null } : { initial: true };
+  const mdRegs = () => [['initial'], ['cadence'], ['weekly'], ['careplan'], ['molst']];
+  const MD_SHORT = { initial: '48h initial', weekly: 'Weekly note' };
+  const mdClientId = (cid) => ({ vd: 'd', va: 'a' })[cid] || '';
+  const skipped = {};
+  const _todoSkipped = (id) => !!skipped[id];
+  const HUB_TODO = 'gen:hub:';
+  const ROW_ACK_NAMES = {};
+  const hubTodos = eval('(' + fn(RD, 'hubTodos') + ')');
+  let t = hubTodos();
+  const by = (src) => t.filter(x => x.source === src);
+  ok('a flag sorted as Working on it becomes a to-do, in its own words',
+     by('Working on it').some(x => x.clientId === 'a' && x.text === 'Follow up: Daughter is away'));
+  ok('...and so does a cadence row sorted that way', by('Working on it').some(x => x.clientId === 'd' && /Visit overdue 12 days/.test(x.text)));
+  ok('one raised for the 1:1 is listed for the 1:1', by('For your 1:1').length === 1 && by('For your 1:1')[0].clientId === 'b');
+  ok('"Nothing needed" puts nothing on the list', !t.some(x => x.clientId === 'c'));
+  ok('a flag that has since gone is not chased', !t.some(x => x.clientId === 'e'));
+  ok('an office client is never on it', !t.some(x => x.clientId === 'o'));
+  ok('a Scribe draft waiting is listed, a finished one is not', by('Scribe').length === 1 && /enc1$/.test(by('Scribe')[0].id));
+  ok('PTO with nobody covering is listed, with the date', by('Before your PTO').length === 1 && /2 clients with nobody to cover/.test(by('Before your PTO')[0].text));
+  ok('Maryland lists only what is NOT met, on this CSM\'s own clients',
+     by('Maryland').length === 1 && by('Maryland')[0].clientId === 'd' && by('Maryland')[0].text === 'Maryland, not met: 48h initial, Weekly note');
+  ok('every row is a generated row, so V1 gives it no delete button', t.every(x => x.id.indexOf('gen:hub:') === 0));
+  ok('the id carries when it was sorted, so a later flag is a new row', /:2026-12-03T17:00:00$/.test(by('Working on it').find(x => x.clientId === 'a').id));
+  skipped[by('Scribe')[0].id] = 1; pto = null; _mdData = null;
+  t = hubTodos();
+  ok('a row set aside stays away', by('Scribe').length === 0);
+  ok('no PTO gap, no row', by('Before your PTO').length === 0);
+  ok('Maryland waits for the board\'s data rather than guessing', by('Maryland').length === 0);
+}
+{
+  // The swap: V1's bare call to generatedTodos sees the Hub's list for the
+  // length of one call and V1's own afterwards, even when the call throws.
+  const window = { generatedTodos: () => ['v1'] };
+  const hubTodos = () => ['hub'];
+  const withHubTodos = eval('(' + fn(RD, 'withHubTodos') + ')');
+  ok('V1 is handed the Hub\'s list during the call', withHubTodos(() => window.generatedTodos()[0], null, []) === 'hub');
+  ok('...and its own list back afterwards', window.generatedTodos()[0] === 'v1');
+  let threw = false; try { withHubTodos(() => { throw new Error('x'); }, null, []); } catch (e) { threw = true; }
+  ok('...even when the call throws', threw && window.generatedTodos()[0] === 'v1');
+}
+ok('finishing one of the Hub\'s rows sets it aside, since the fact behind it has not moved',
+   /if \(t && String\(t\.id\)\.indexOf\(HUB_TODO\) === 0 && typeof _todoSkip === 'function'\) \{\n\s*_todoSkip\(t\.id\);/.test(RD));
+ok('opening and snoozing look the row up in the same list', /\['openTodoFinish', 'snoozeTodo'\]\.forEach/.test(RD));
+ok('the client link counts the generated rows first, as V1 draws them',
+   /const order = gen\.concat\(td\.filter\(function \(t\) \{ return !t\.done; \}\)\)/.test(RD));
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
