@@ -37,7 +37,7 @@ for (const [label, p] of [['shipped', '../v2/redesign.js'],
      Clients chip and Today's bucket all derive from this one function, so
      they still cannot report different numbers. */
   ok(label + ': ...as a bad cadence exception, a RED Pulse flag, or At Risk in the first 30 days',
-     /function needsAction\(c\) \{\n\s*if \(pulseLevel\(c\) === 'red'\) return true;\n\s*if \(isOnHold\(c\)\) return false;\n\s*const e = exceptionFor\(c\);\n\s*if \(e && e\.tone === 'bad'\) return true;\n\s*return !!s30Risk\(c\);/.test(CODE));
+     /function needsAction\(c\) \{\n\s*if \(pulseLevel\(c\) === 'red'\) return true;\n\s*if \(isOnHold\(c\)\) return false;\n\s*const e = exceptionFor\(c, true\);\n\s*if \(e && e\.tone === 'bad'\) return true;\n\s*return !!s30Risk\(c\);/.test(CODE));
   ok(label + ': an amber flag is a watch, so it lands in Due soon',
      /if \(pulseLevel\(c\) === 'amber'\) return true;/.test(CODE));
   ok(label + ': a sorted flag is in neither',

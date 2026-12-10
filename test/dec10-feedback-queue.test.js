@@ -126,5 +126,48 @@ ok('it is never Met on the Hub\'s own say-so', /molst:    !r\.dnr \? 'na' : \(md
 ok('"does not apply" is its own cell, not a pass', /if \(st === 'na'\)/.test(RD) && /\.rd-md-c\.na \{/.test(CSS));
 ok('the admission form is no longer what the board asks for', /No initial assessment on file/.test(WF) && !/No admission form on file/.test(WF));
 
+console.log('\n--- a visit that is due belongs with what is due (Courtney, 24 Nov) ---');
+{
+  // The three predicates, run together against stand-ins, because the point
+  // is how they divide one client between them.
+  let pulse = '', exAll = null, exNoVisit = null, risk = null, days = null;
+  const pulseLevel = () => pulse, s30Risk = () => risk, daysUntilDue = () => days;
+  const isOnHold = () => false;
+  const exceptionFor = (c, noVisit) => noVisit ? exNoVisit : exAll;
+  const isVisitDue = eval('(' + fn(RD, 'isVisitDue') + ')');
+  const needsAction = eval('(' + fn(RD, 'needsAction') + ')');
+  const dueThisWeek = eval('(' + fn(RD, 'dueThisWeek') + ')');
+  const onWatch = eval('(' + fn(RD, 'onWatch') + ')');
+  const c = {};
+  exAll = { tone: 'bad', kind: 'visit', rank: 2 }; exNoVisit = null;
+  ok('an overdue visit alone does not need action today', needsAction(c) === false);
+  ok('...it is under Due this week', dueThisWeek(c) === true);
+  ok('...and not also on Watch', onWatch(c) === false);
+  exAll = { tone: 'bad', kind: 'visit', rank: 1 };
+  ok('no visit on record goes the same way', needsAction(c) === false && dueThisWeek(c) === true);
+  exAll = { tone: 'warn', kind: 'visit', rank: 5 };
+  ok('...and so does a short-hour quarterly miss', dueThisWeek(c) === true && onWatch(c) === false);
+  exAll = { tone: 'bad', kind: 'visit', rank: 2 }; exNoVisit = { tone: 'bad', kind: 'touchpoint', rank: 3 };
+  ok('an overdue touchpoint behind an overdue visit still needs action', needsAction(c) === true && dueThisWeek(c) === false);
+  exAll = { tone: 'bad', kind: 'visit', rank: 2 }; exNoVisit = null; pulse = 'red';
+  ok('a red Pulse flag still needs action whatever the visit clock says', needsAction(c) === true);
+  pulse = ''; exAll = { tone: 'warn', kind: 'visit', rank: 6 }; days = 12;
+  ok('a visit due in twelve days is not due this week', dueThisWeek(c) === false);
+  exAll = { tone: 'bad', isStatus: true, kind: 'status', rank: 0 }; exNoVisit = exAll;
+  ok('a Viv status row is untouched', needsAction(c) === true);
+}
+ok('the visit clock can be left out of the question', /const vs = noVisit \? 'ok' : visitSt\(c\), ts = tpSt\(c\), cs = ciSt\(c\);/.test(RD));
+ok('Home files a visit row under the due tile', /bucket: _visitRow \? 'week' : ex\.tone === 'bad' \? 'action'/.test(RD));
+ok('...and sorts it with what is due, in its red wording', /const urgent = r\.tone === 'bad' && r\.exKind !== 'visit';/.test(RD));
+
+console.log('\n--- one email is one touchpoint (Julia, 3 Dec) ---');
+{
+  const HUB = read(path.join(__dirname, '../index.html'));
+  ok('email rows the feed no longer carries are let go', /_liveMail&&t\.kind==='email'&&!_liveMail\.has\(t\.id\)/.test(HUB));
+  ok('...only after a mailbox scan that worked and returned emails',
+     /data\.sources\.outlook\.status==='ok'\)&&data\.events\.some\(e=>e\.kind==='email'\)/.test(HUB));
+  ok('...and a person\'s own touchpoints are never in question', /t\.source==='auto'&&\(t\.date<cutoff\|\|/.test(HUB));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

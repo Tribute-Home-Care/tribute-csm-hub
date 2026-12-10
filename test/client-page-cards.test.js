@@ -135,7 +135,7 @@ ok('...and a cadence exception is still reported',
 /* needsAction drives the badge and the Clients tabs off the same function, so
    the flag must not change what counts -- only what the Summary prints. */
 ok('...and what counts as needing action is unchanged',
-   /function needsAction\(c\) \{[\s\S]{0,160}?const e = exceptionFor\(c\);\s*\n\s*if \(e && e\.tone === 'bad'\) return true;/.test(RD));
+   /function needsAction\(c\) \{[\s\S]{0,160}?const e = exceptionFor\(c, true\);\s*\n\s*if \(e && e\.tone === 'bad'\) return true;/.test(RD));
 
 console.log('\n' + (fail ? 'FAILED ' + fail : 'PASSED all ' + pass));
 process.exit(fail ? 1 : 0);

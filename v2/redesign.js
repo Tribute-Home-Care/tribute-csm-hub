@@ -803,10 +803,33 @@
   function isOnHold(c) {
     return /^on[\s-]?hold$/.test(String((c && c.vivStatus) || '').toLowerCase().trim());
   }
+  /* ── A VISIT THAT IS DUE BELONGS WITH WHAT IS DUE ─────────────────────
+     Courtney, 24 Nov: "'No visit on record' or visit needs should not be
+     under Home > Needs attention. We have a visit due date section on this
+     page already (second box at the top) where this information should
+     live." Agreed by Andrew on 10 Dec.
+
+     A visit that is overdue, or was never recorded, used to put the client
+     under Need action today, beside a safety flag and a family complaint.
+     It is a date that has passed, and the second tile is the one about
+     dates. So a visit exception no longer makes a client need action; it
+     counts under Due this week instead, on Home and on the Clients tabs
+     alike, because both ask these same two functions.
+
+     WHAT DOES NOT CHANGE. The row still says "Visit overdue 12 days" in
+     red, still opens the client, and can still be sorted. Maryland's
+     regulated visits are still judged on the Maryland board. And a client
+     with an overdue visit AND an overdue touchpoint still needs action,
+     for the touchpoint: exceptionFor is asked again without the visit
+     clock, so one reason cannot hide behind the other. */
+  function isVisitDue(c) {
+    const e = exceptionFor(c);
+    return !!(e && e.kind === 'visit' && (e.rank === 1 || e.rank === 2 || e.rank === 5));
+  }
   function needsAction(c) {
     if (pulseLevel(c) === 'red') return true;
     if (isOnHold(c)) return false;
-    const e = exceptionFor(c);
+    const e = exceptionFor(c, true);
     if (e && e.tone === 'bad') return true;
     return !!s30Risk(c);
   }
@@ -866,6 +889,7 @@
   function dueThisWeek(c) {
     if (needsAction(c) || pulseLevel(c) === 'amber') return false;
     if (isOnHold(c)) return false;
+    if (isVisitDue(c)) return true;             // see needsAction
     const n = daysUntilDue(c);
     return n !== null && n <= 7;
   }
@@ -1217,7 +1241,10 @@
   const ROW_ACK_LABEL = { aware_working: 'Working on it', aware_1to1: 'Raising in the 1:1',
                           aware_none: 'Nothing needed' };
 
-  function exceptionFor(c) {
+  /* `noVisit` answers "what else, apart from the visit clock?". See
+     needsAction: a visit exception is the first thing this returns, so
+     without it an overdue touchpoint underneath could never be seen. */
+  function exceptionFor(c, noVisit) {
     const vst = String(c.vivStatus || '').toLowerCase();
     if (vst && vst !== 'active') {
       /* VIV'S OWN WORDS ARE NOT THE HUB'S. 'Processing' is the status
@@ -1237,7 +1264,7 @@
       return { tone: 'bad', isStatus: true, kind: 'status',
                text: label + (c.vivDischarged ? ' · ' + fmtShort(c.vivDischarged) : ''), rank: 0 };
     }
-    const vs = visitSt(c), ts = tpSt(c), cs = ciSt(c);
+    const vs = noVisit ? 'ok' : visitSt(c), ts = tpSt(c), cs = ciSt(c);
     if (vs === 'never') {
       if (visitWindowCovers(c)) return { tone: 'bad', kind: 'visit', text: 'No visit on record', rank: 1 };
       /* Same rank, same tone, same place on the list: this is still work,
@@ -6555,7 +6582,7 @@
       tone: 'bad', go: 'clients', view: 'attention', badge: true, bucket: 'action'
     });
     if (warn.length) out.push({ n: warn.length, label: 'Due this week',
-                                sub: 'Visits, touchpoints, care convos',
+                                sub: 'Visits due or overdue, touchpoints, care convos',
                                 tone: 'warn', go: 'clients', view: 'soon', bucket: 'week' });
     const t = todayISO();
     const ovTodo = todos.filter(function (x) { return !x.done && x.due && x.due < t; });
@@ -6946,10 +6973,15 @@
          and appears under Following up, which is what the footer has always
          promised. rowAckFor returns null once the fact has moved or the ack
          has aged out, so it comes back on its own. */
-      const _ex0 = exceptionFor(c);              // once: it walks three histories
-      const ex = (_ex0 && rowAckFor(c, _ex0.kind)) ? null : _ex0;
-      if (ex) out.push({ rank: ex.tone === 'bad' ? 3 : 4,
-                         bucket: ex.tone === 'bad' ? 'action'
+      /* The row shown is the one that needs action where there is one: an
+         overdue touchpoint leads an overdue visit, because the visit now
+         belongs under Due this week and the touchpoint is today's work. */
+      const _exA = exceptionFor(c, true);
+      const ex = [(_exA && _exA.tone === 'bad') ? _exA : null, exceptionFor(c)]
+        .filter(function (x) { return x && !rowAckFor(c, x.kind); })[0] || null;
+      const _visitRow = !!(ex && ex.kind === 'visit');
+      if (ex) out.push({ rank: (ex.tone === 'bad' && !_visitRow) ? 3 : 4,
+                         bucket: _visitRow ? 'week' : ex.tone === 'bad' ? 'action'
                                  : (ex.rank === 4 || ex.rank === 5) ? 'watch' : 'week',
                          cid: c.id, name: c.name, why: ex.text, tier: c.tier,
                          s30: s30Open(c), exKind: ex.kind || '',
@@ -7113,7 +7145,9 @@
        caseload. The flag is carried by isPulse, which is what the row knows
        about itself rather than what it happens to be called. */
     const group = function (r) {
-      const urgent = r.tone === 'bad';
+      // A visit row keeps its red wording and sits with what is due, not
+      // with what is urgent. See needsAction.
+      const urgent = r.tone === 'bad' && r.exKind !== 'visit';
       if (urgent) return r.isPulse ? 0 : (r.s30 ? 1 : 2);
       return r.isPulse ? 3 : 4;
     };

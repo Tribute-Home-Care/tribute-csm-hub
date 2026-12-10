@@ -77,11 +77,16 @@ ok('a dead ack is not deleted on the read path', !/delete .*rowAck\[rowAckKey\(c
 
 // ── the row leaves the list, and says so ─────────────────────────────────
 ok('a sorted row leaves Today’s list',
-   /const ex = \(_ex0 && rowAckFor\(c, _ex0\.kind\)\) \? null : _ex0;/.test(RD));
+   /\.filter\(function \(x\) \{ return x && !rowAckFor\(c, x\.kind\); \}\)\[0\] \|\| null;/.test(RD));
 /* exceptionFor walks three histories, so calling it twice per client to ask
    this question would have doubled the cost of the list. */
-ok('...without asking exceptionFor twice per client',
-   /const _ex0 = exceptionFor\(c\);              \/\/ once: it walks three histories/.test(RD));
+/* TWICE NOW, ON PURPOSE (10 Dec). A visit exception no longer makes a client
+   need action, so the list has to ask what else is wrong apart from the
+   visit clock, or an overdue touchpoint could hide behind an overdue visit.
+   The second call skips the visit history, so it is cheaper than the first. */
+ok('...asking exceptionFor once with the visit clock and once without',
+   /const _exA = exceptionFor\(c, true\);/.test(RD) &&
+   /\[\(_exA && _exA\.tone === 'bad'\) \? _exA : null, exceptionFor\(c\)\]/.test(RD));
 /* "Nothing needed" on an overdue visit reads as forever unless the menu says
    otherwise. Cheaper to say it than to explain it after somebody finds out. */
 ok('the menu says when a sorted row comes back',

@@ -81,7 +81,7 @@ ok('...and the headline is still what the row says', /why: pulseFirst\(pp\.headl
 ok('Success in 30 ranks below every Pulse flag, At Risk or not',
    /rank: 2, bucket: risk \? 'action' : 'onboarding'/.test(CODE));
 ok('overdue ranks above due-soon, and both below Success in 30',
-   /rank: ex\.tone === 'bad' \? 3 : 4/.test(CODE));
+   /rank: \(ex\.tone === 'bad' && !_visitRow\) \? 3 : 4/.test(CODE));
 ok('open visits rank last', /rank: 5, bucket: 'open'/.test(CODE));
 // Behavioural, over the five kinds of row, in her words' order.
 const RANKS = { pulseRed: 0, pulseAmber: 1, s30: 2, overdue: 3, dueSoon: 4, openVisits: 5 };
