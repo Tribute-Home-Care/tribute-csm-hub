@@ -37,7 +37,7 @@ for (const [label, p] of [['shipped', '../v2/redesign.js'],
      Clients chip and Today's bucket all derive from this one function, so
      they still cannot report different numbers. */
   ok(label + ': ...as a bad cadence exception, a RED Pulse flag, or At Risk in the first 30 days',
-     /if \(e && e\.tone === 'bad'\) return true;\n\s*if \(pulseLevel\(c\) === 'red'\) return true;\n\s*return !!s30Risk\(c\);/.test(CODE));
+     /function needsAction\(c\) \{\n\s*if \(pulseLevel\(c\) === 'red'\) return true;\n\s*if \(isOnHold\(c\)\) return false;\n\s*const e = exceptionFor\(c\);\n\s*if \(e && e\.tone === 'bad'\) return true;\n\s*return !!s30Risk\(c\);/.test(CODE));
   ok(label + ': an amber flag is a watch, so it lands in Due soon',
      /if \(pulseLevel\(c\) === 'amber'\) return true;/.test(CODE));
   ok(label + ': a sorted flag is in neither',
@@ -320,7 +320,7 @@ ok('Home buckets a client with the same predicates the chips use',
 ok('needing action today cancels merely due this week, by being an else',
    /if \(needsAction\(c\)\) b\.push\('action'\);\n\s*else if/.test(CODE));
 ok('...and In first 30 days still overlaps, being a different axis',
-   /if \(age !== null && age <= 30\) b\.push\('onboarding'\);/.test(CODE));
+   /if \(age !== null && age <= 30 && !isOnHold\(c\)\) b\.push\('onboarding'\);/.test(CODE));
 /* A CLIENT WHO STARTS TODAY IS NOT MISSING. `(daysSince(c.startDate) || 999)
    <= 30` had a hole in it: daysSince returns 0 for care starting TODAY, 0 is
    falsy, so 0 becomes 999 and the newest client drops out of the filter. Home

@@ -79,7 +79,11 @@
   const mdFlags = (r) => {
     const raw = (typeof window._mdFlags === 'function' ? window._mdFlags(r) : []) || [];
     const n = openTriggers(r).length;
-    const rest = raw.filter(function (f) { return !/reassessment(s)? owed/i.test(String(f)); });
+    /* The admission form is no longer the requirement (Kristen, 8 Dec); V1's
+       wording for a missing one is corrected here for the same reason its
+       reassessment entry is replaced: index.html is not this layer's to edit. */
+    const rest = raw.filter(function (f) { return !/reassessment(s)? owed/i.test(String(f)); })
+      .map(function (f) { return String(f) === 'no admission form' ? 'no initial assessment on file' : f; });
     return n > 0 ? rest.concat([n + ' reassessment' + (n > 1 ? 's' : '') + ' owed']) : rest;
   };
   const mdView = () => A().mdFilter || 'attention';
@@ -116,7 +120,7 @@
     if (r.annualStatus === 'overdue') return { tone: 'bad', t: 'Annual assessment overdue' };
     const _ot = openTriggers(r).length;
     if (_ot > 0) return { tone: 'bad', t: _ot + ' reassessment' + (_ot > 1 ? 's' : '') + ' owed' };
-    if (r.initial && r.initial.ok === false) return { tone: 'warn', t: r.initial.withinDays === null ? 'No admission form on file' : 'Initial assessment outside 48 hours' };
+    if (r.initial && r.initial.ok === false) return { tone: 'warn', t: r.initial.withinDays === null ? 'No initial assessment on file' : 'Initial assessment outside 48 hours' };
     if (r.touchSource && r.touchSource.noActivity) return { tone: 'warn', t: 'No activity at all in 12 weeks' };
     if (r.missedWeeks12 > 0) return { tone: 'warn', t: r.missedWeeks12 + ' week' + (r.missedWeeks12 > 1 ? 's' : '') + ' with no note' };
     if (r.statusEff === 'soon') return { tone: 'warn', t: 'Assessment due ' + fmtShort(r.nextDueEff) };
@@ -266,6 +270,21 @@
     const nW = (r.weeklyTouch || []).length;
     const gapWeeks = (r.weeklyTouch || []).filter(function (w) { return !w.touched; })
       .map(function (w) { return fmtShort(w.week); });
+    /* A REQUIREMENT ACCOUNTED FOR IN WRITING (Kristen, 8 Dec). redesign.js
+       owns the rule and has already applied it to this row; this only shows
+       what was written and offers the way in and the way back. The reason
+       stays on the panel with the name and the date, as a cleared
+       reassessment trigger does, because that is the line an auditor reads. */
+    const waiveLine = function (w, reg) {
+      return '<span class="md-waive"><b>Accounted for:</b> ' + esc(w.why) +
+        '<em>' + esc(w.by || 'somebody') + (w.at ? ' · ' + fmtShort(String(w.at).slice(0, 10)) : '') + '</em>' +
+        '<button type="button" class="rd-linkbtn" data-waiveundo="' + reg + '">Put it back</button></span>';
+    };
+    const waiveBtn = function (reg, label) {
+      return '<button type="button" class="rd-linkbtn md-waive-b" data-waive="' + reg + '">' + label + '</button>';
+    };
+    const cp = r.lastCarePlan;
+    const molst = (window.TributeRedesign && TributeRedesign.mdMolstFor) ? TributeRedesign.mdMolstFor(r.cid) : null;
 
     el.innerHTML = '<div class="md-det">' +
       '<header class="md-det-h"><h3>' + esc(r.name || '') + '</h3>' +
@@ -280,11 +299,17 @@
       '<div class="md-reqs">' +
       mdReq('Initial assessment within 48 hours',
         ini.ok === undefined ? null : ini.ok,
-        ini.withinDays !== null && ini.withinDays !== undefined
-          ? 'Admitted ' + fmtShort(ini.admitted) + ', care started ' + fmtShort(ini.careStarted) +
-            ' — ' + ini.withinDays + ' day' + (ini.withinDays === 1 ? '' : 's') + ' apart.'
-          : esc(ini.unknownReason || ''),
-        ini.admitted ? 'From “Client Admission Form”' : '', '') +
+        /* The Client Admission Form is no longer required (Kristen, 8 Dec), so
+           the evidence is the first nursing assessment where the feed names
+           one, and the older admission form only where that is all there is. */
+        (ini.withinDays !== null && ini.withinDays !== undefined
+          ? (ini.evidence ? 'First assessment ' : 'Admitted ') + fmtShort(ini.admitted) +
+            ', care started ' + fmtShort(ini.careStarted) +
+            ' — ' + Math.abs(ini.withinDays) + ' day' + (Math.abs(ini.withinDays) === 1 ? '' : 's') + ' apart.'
+          : esc(ini.unknownReason || '')) +
+          (ini.waived ? waiveLine(ini.waived, 'initial')
+            : ini.ok === false ? waiveBtn('initial', 'Does not apply, or already addressed…') : ''),
+        ini.admitted ? 'From “' + (ini.evidence || 'Client Admission Form') + '”' : '', '') +
 
       mdReq('Nursing assessment every ' + r.cadEff + ' days',
         !a ? null : (r.overdueByEff > 0 ? false : true),
@@ -334,9 +359,14 @@
         ts.noActivity
           ? 'No visit, note, call, email or CSM visit in 12 weeks. That usually means no care is being delivered — check whether this client is still active.'
           : (r.missedWeeks12 === 0
-              ? 'A note in every one of the last ' + nW + ' week' + (nW === 1 ? '' : 's') + '.'
+              ? (r.weeklyWaived
+                  ? r.missedWeeks12Raw + ' of the last ' + nW + ' weeks have no note' +
+                    (gapWeeks.length ? ' (weeks beginning ' + esc(gapWeeks.join(', ')) + ')' : '') + '.' +
+                    waiveLine(r.weeklyWaived, 'weekly')
+                  : 'A note in every one of the last ' + nW + ' week' + (nW === 1 ? '' : 's') + '.')
               : '<strong>' + r.missedWeeks12 + ' of the last ' + nW + ' weeks have no note of any kind.</strong>' +
-                (gapWeeks.length ? '<span class="md-req-q">Weeks beginning ' + esc(gapWeeks.join(', ')) + '</span>' : '')),
+                (gapWeeks.length ? '<span class="md-req-q">Weeks beginning ' + esc(gapWeeks.join(', ')) + '</span>' : '') +
+                waiveBtn('weekly', 'No note was needed those weeks…')),
         ts.feedEvents != null
           ? 'From ' + ts.feedEvents + ' client-feed entries and ' + (ts.comms || 0) + ' communications over ' + (ts.windowDays || 84) + ' days'
           : '',
@@ -349,10 +379,33 @@
           : 'No medication change found in the window.',
         '', '') +
 
-      mdReq('Care plan on file',
-        r.lastCarePlan && r.lastCarePlan.date ? true : null,
-        r.lastCarePlan && r.lastCarePlan.date ? 'Updated ' + fmtShort(r.lastCarePlan.date) + '.' : 'No care plan found in Viv.',
-        src(r.lastCarePlan), '') +
+      /* ON FILE AND APPROVED, the same test the table's dot uses. This panel
+         said Met for any plan with a date while the table said Not met for an
+         unapproved one, which is how Kristen came to ask (8 Dec) why a client
+         was red "however it notes correctly that he has one filed". Both say
+         the same thing now, and the panel says why. */
+      mdReq('Care plan on file and approved',
+        !(cp && cp.date) ? null : (cp.approved === true),
+        !(cp && cp.date) ? 'No care plan found in Viv.'
+          : cp.approved === true ? 'Updated ' + fmtShort(cp.date) + ' and approved.'
+          : '<strong>The newest care plan, ' + fmtShort(cp.date) + ', is on file but not approved in Viv yet.</strong> ' +
+            'Approve it in Viv and this turns green at the next refresh.',
+        src(cp), '') +
+
+      /* Only where the care plan records DNR or DNI, and only once the feed
+         carries code status at all. See MD_REG_MOLST in redesign.js. */
+      (r.dnr
+        ? mdReq('MOLST on file (client is DNR or DNI)',
+            molst ? true : null,
+            molst
+              ? 'Confirmed on file by ' + esc(molst.by || 'somebody') +
+                (molst.at ? ' · ' + fmtShort(String(molst.at).slice(0, 10)) : '') + '. ' +
+                '<button type="button" class="rd-linkbtn" data-molst="0">Undo</button>'
+              : 'A MOLST is a signed form in the client’s documents and Viv has no form type for it, ' +
+                'so this cannot be confirmed from data. Open the client’s documents and check. ' +
+                '<button type="button" class="rd-linkbtn md-waive-b" data-molst="1">A MOLST is on file</button>',
+            r.codeStatus ? 'Care plan code status: ' + r.codeStatus : '', '')
+        : '') +
       '</div>' +
 
       '<footer class="md-det-f">' + esc(r.formsOnFile || 0) + ' form' + (r.formsOnFile === 1 ? '' : 's') +
@@ -376,6 +429,27 @@
     });
     $$('[data-cad]', el).forEach(function (b) {
       b.addEventListener('click', function () { window.setMdCadence(r.cid, +b.dataset.cad); });
+    });
+    $$('[data-waive]', el).forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        const R = window.TributeRedesign;
+        if (R && R.askMdWaived) R.askMdWaived(r, b.dataset.waive, '');
+      });
+    });
+    $$('[data-waiveundo]', el).forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        const R = window.TributeRedesign;
+        if (R && R.clearMdWaived) R.clearMdWaived(r.cid, b.dataset.waiveundo);
+      });
+    });
+    $$('[data-molst]', el).forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        const R = window.TributeRedesign;
+        if (R && R.setMdMolst) R.setMdMolst(r.cid, b.dataset.molst === '1');
+      });
     });
   }
 

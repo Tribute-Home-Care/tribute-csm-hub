@@ -517,7 +517,9 @@
     ['watch', 'Watch'],
     ['onboarding', 'Success in 30'],
     ['soon', 'Due this week'],
-    ['covering', 'Covering']
+    ['covering', 'Covering'],
+    // Drawn only when somebody is on hold. See isOnHold.
+    ['hold', 'On hold']
   ];
   const CM_SEARCH_PLACEHOLDER = 'Search a client, a family contact, a caregiver, a care manager\u2026';
   let _view = 'attention';
@@ -757,6 +759,7 @@
     catch (e) { return null; }
   }
   function s30Risk(c) {
+    if (isOnHold(c)) return null;               // see isOnHold
     if (!inFirstDays(c, s60Win(c))) return null;
     const k = s30Read(c);
     return (k && k.state === 'atrisk') ? k : null;
@@ -774,10 +777,37 @@
     return { tone: 'bad', text: 'At risk in first 30 days', note: k.why || '' };
   }
 
+  /* ── ON HOLD IS NOT BEHIND ────────────────────────────────────────────
+     Emily, 4 Dec, about one of her clients: "[He] is on-hold. Care will not begin until
+     possibly January... but he shows up as needing attention and at risk
+     consistently. It would be helpful if it separately sorted clients
+     on-hold so they are not being flagged."
+
+     He was flagged twice over, and both were the Hub's own doing rather
+     than anything about him. Any Viv status other than active was a red
+     status row, so "On hold" itself counted as needing action; and his
+     start date put him inside his first thirty days, where a checklist
+     nobody can work for a client receiving no care read as At Risk.
+
+     Nothing is owed to a client whose care is paused: no visit clock, no
+     touchpoint clock, no onboarding milestones. So an on-hold client leaves
+     Need action, Watch, Due this week and Success in 30, and is listed under
+     a tab of their own, which only appears when somebody is on hold.
+
+     A red or amber Pulse flag still shows. Pulse reads what actually
+     happened, and something happening to a client who is meant to be
+     paused is exactly what a CSM should hear about.
+
+     Only this one status. Pending discharge, in hospital and being set up
+     are all states where the CSM has something to do. */
+  function isOnHold(c) {
+    return /^on[\s-]?hold$/.test(String((c && c.vivStatus) || '').toLowerCase().trim());
+  }
   function needsAction(c) {
+    if (pulseLevel(c) === 'red') return true;
+    if (isOnHold(c)) return false;
     const e = exceptionFor(c);
     if (e && e.tone === 'bad') return true;
-    if (pulseLevel(c) === 'red') return true;
     return !!s30Risk(c);
   }
   /* DAYS UNTIL THE NEXT DATE FALLS DUE, across the three cadences, or null
@@ -835,6 +865,7 @@
   /* A date inside seven days, on a client who is not already in trouble. */
   function dueThisWeek(c) {
     if (needsAction(c) || pulseLevel(c) === 'amber') return false;
+    if (isOnHold(c)) return false;
     const n = daysUntilDue(c);
     return n !== null && n <= 7;
   }
@@ -843,6 +874,7 @@
   function onWatch(c) {
     if (needsAction(c)) return false;
     if (pulseLevel(c) === 'amber') return true;
+    if (isOnHold(c)) return false;
     if (dueThisWeek(c)) return false;
     const e = exceptionFor(c);
     return !!(e && e.tone === 'warn' && (e.rank === 4 || e.rank === 5));
@@ -1194,6 +1226,9 @@
          Said plainly here. If Scheduling calls it something else, this is
          the one line to change. */
       const label = vivStatusLabel(c.vivStatus);
+      /* On hold is a fact about the client, not a fault: said quietly, and
+         counted by nothing. See isOnHold. */
+      if (isOnHold(c)) return { tone: 'mute', isStatus: true, kind: 'status', text: label, rank: 10 };
       /* isStatus, because the client HEADER prints this same word three
          inches above: "Needs Attention still repeats the header. Both say
          'Being set up in Viv' for this client. One is enough." The flag is
@@ -1310,7 +1345,8 @@
       if (q) list = list.filter(function (r) { return clientHaystack(r.c).indexOf(q) > -1; });
       if (tf) list = list.filter(function (r) { return r.c.tier === tf; });
     }
-    else if (_view === 'onboarding') list = list.filter(function (r) { return inFirstDays(r.c, 30); });
+    else if (_view === 'onboarding') list = list.filter(function (r) { return inFirstDays(r.c, 30) && !isOnHold(r.c); });
+    else if (_view === 'hold') list = list.filter(function (r) { return isOnHold(r.c); });
 
     /* SORTING. Urgency first is the right default and stays the default, but
        she asked to be able to sort by next visit due, start date and A to Z
@@ -1438,9 +1474,13 @@
       attention: all.filter(needsAction).length,
       watch: all.filter(onWatch).length,
       soon: all.filter(dueThisWeek).length,
-      onboarding: all.filter(function (c) { return inFirstDays(c, 30); }).length,
-      covering: coveringRows().length
+      onboarding: all.filter(function (c) { return inFirstDays(c, 30) && !isOnHold(c); }).length,
+      covering: coveringRows().length,
+      hold: all.filter(isOnHold).length
     };
+    // A tab with nobody under it has gone: fall back rather than strand the
+    // reader on an empty list with no chip to explain it.
+    if (_view === 'hold' && !counts.hold) _view = 'all';
     const rows = trackerRows();
 
     let viewBar = $('#rd-views');
@@ -1469,7 +1509,7 @@
     /* The market chips ride in the SAME row, after a divider: one filter row
        is her rule for every list in the Hub, and a second row for market
        would be the thing she objected to on Maryland. */
-    chips.innerHTML = VIEWS.map(function (v) {
+    chips.innerHTML = VIEWS.filter(function (v) { return v[0] !== 'hold' || counts.hold; }).map(function (v) {
       return '<button type="button" class="rd-view" role="tab" data-view="' + v[0] + '" aria-selected="' + (_view === v[0]) + '">' +
         esc(v[1]) + (counts[v[0]] ? '<span class="n">' + counts[v[0]] + '</span>' : '') + '</button>';
     }).join('') + (isDualMarket() ? '<span class="rd-md-div" aria-hidden="true"></span>' + mktChips() : '');
@@ -2921,7 +2961,7 @@
   const MD_SHORT = {
     initial: '48h initial', cadence: '90-day nursing', annual: 'Annual',
     reassess: 'Reassess', weekly: 'Weekly note', pmof: 'PMOF',
-    careplan: 'Care plan'
+    careplan: 'Care plan', molst: 'MOLST'
   };
   /* THE SEVENTH REQUIREMENT IS THE CARE PLAN, and this is the answer to a
      question I had parked for Jada. The page has always said "the seven
@@ -2937,9 +2977,31 @@
      "Assessment" is renamed "90-day nursing", which is her wording and is
      also clearer: the cadence is 90 days, or 45 for medication management. */
   const MD_REGS_EXTRA = [['careplan', 'Tribute Care Plan on file and approved']];
+  /* MOLST, FOR A CLIENT WHO IS DNR OR DNI. Kristen, 8 Dec: "if a client is a
+     DNR/DNI, we are required to have a MOLST on file. Could this column be
+     added? It will not apply to every client, but the ones documented DNR,
+     we just need to make sure there is a MOLST attached as well."
+
+     WHAT THE HUB CAN AND CANNOT SEE. Whether the client is DNR or DNI is
+     read from the care plan's code status answer, so that half is data. A
+     MOLST is a signed paper form uploaded to the client's documents, and Viv
+     has no form type for it, so the Hub cannot see whether one is there.
+     The same position PMOF is in. So the column says who NEEDS one, and a
+     nurse who has looked says "it is on file" under their own name and date.
+     Until somebody has, it reads Check by hand rather than Met.
+
+     The column only appears once the feed carries code status at all. An
+     older payload has no such field, and a column of dashes would read as
+     "nobody here is DNR", which nobody has checked. */
+  const MD_REG_MOLST = ['molst', 'MOLST on file for a client who is DNR or DNI'];
+  function mdHasCodeStatus() {
+    try {
+      return (typeof _mdRows === 'function' ? _mdRows() : []).some(function (r) { return r.dnr !== undefined; });
+    } catch (e) { return false; }
+  }
   function mdRegs() {
     const base = (typeof MD_REGS !== 'undefined' && MD_REGS) ? MD_REGS : [];
-    return base.concat(MD_REGS_EXTRA);
+    return base.concat(MD_REGS_EXTRA).concat(mdHasCodeStatus() ? [MD_REG_MOLST] : []);
   }
   /* The same expressions renderMdDetail uses, in one place so the table and
      the detail panel cannot disagree about one client. true = on file,
@@ -2960,7 +3022,11 @@
       annual:   !a ? null : (r.annualOverdueBy > 0 ? false : true),
       reassess: tr.length ? false : true,
       weekly:   (r.touchSource && r.touchSource.noActivity) ? null : (r.missedWeeks12 === 0),
-      pmof:     r.pmofNeeded ? null : true
+      pmof:     r.pmofNeeded ? null : true,
+      /* 'na' is a fourth answer: the requirement does not apply to this
+         client. It is not Met, which would claim a form exists, and it is
+         not Check by hand, which would send a nurse looking for nothing. */
+      molst:    !r.dnr ? 'na' : (mdMolstFor(r.cid) ? true : null)
     };
   }
   /* VERY OLD IS NOT URGENT, IT IS HISTORY. Her second complaint: an
@@ -3005,7 +3071,20 @@
     const me = ((A().profile || {}).name) || '';
     return !!me && String(r.csm || '').toLowerCase() === me.toLowerCase();
   }
-  function mdCell(st) {
+  /* `why` replaces the generic title where the board knows the reason. Kristen,
+     8 Dec, about a care plan cell: "Unsure why it is marking red, however it
+     notes correctly that he has one filed October 28th." It was red because
+     the newest plan is not approved in Viv, and nothing on the page said so. */
+  function mdCell(st, why) {
+    if (st === 'na')
+      return '<td class="rd-md-c na" title="' + esc(why || 'Does not apply to this client') + '">' +
+             '<span aria-hidden="true">\u2013</span><span class="rd-sr">Does not apply</span></td>';
+    if (why && st === false)
+      return '<td class="rd-md-c bad" title="' + esc(why) + '"><i class="rd-dot"></i>' +
+             '<span class="rd-sr">Not met: ' + esc(why) + '</span></td>';
+    if (why && st === true)
+      return '<td class="rd-md-c ok" title="' + esc(why) + '"><i class="rd-dot"></i>' +
+             '<span class="rd-sr">' + esc(why) + '</span></td>';
     if (st === null || st === undefined)
       return '<td class="rd-md-c none" title="Nothing on file to judge this against">' +
              '<i class="rd-dot"></i><span class="rd-sr">Not known</span></td>';
@@ -3013,6 +3092,23 @@
                    '<span class="rd-sr">On file</span></td>';
     return '<td class="rd-md-c bad" title="Not met"><i class="rd-dot"></i>' +
            '<span class="rd-sr">Not met</span></td>';
+  }
+  function mdWhy(r, reg, st) {
+    try {
+      if (reg === 'careplan' && st === false && r.lastCarePlan)
+        return 'The newest care plan' + (r.lastCarePlan.date ? ' (' + fmtShort(r.lastCarePlan.date) + ')' : '') +
+               ' is on file but not approved in Viv yet';
+      if (reg === 'initial' && r.initial && r.initial.waived)
+        return 'Accounted for by ' + (r.initial.waived.by || 'somebody') + ': ' + r.initial.waived.why;
+      if (reg === 'weekly' && r.weeklyWaived)
+        return 'Accounted for by ' + (r.weeklyWaived.by || 'somebody') + ': ' + r.weeklyWaived.why;
+      if (reg === 'molst' && st === null) return 'DNR or DNI on the care plan. Check a MOLST is in the client\u2019s documents';
+      if (reg === 'molst' && st === true) {
+        const m = mdMolstFor(r.cid);
+        return 'MOLST confirmed on file by ' + ((m && m.by) || 'somebody');
+      }
+    } catch (e) {}
+    return '';
   }
   function mdRowHtml(r) {
     const st = mdStates(r);
@@ -3023,7 +3119,7 @@
       '<th scope="row">' + esc(r.name || '') +
         (open ? '<span class="rd-md-when">' + esc(open) + '</span>' : '') + '</th>' +
       '<td class="rd-md-csm">' + esc(r.csm || '') + '</td>' +
-      mdRegs().map(function (g) { return mdCell(st[g[0]]); }).join('') +
+      mdRegs().map(function (g) { return mdCell(st[g[0]], mdWhy(r, g[0], st[g[0]])); }).join('') +
       '</tr>';
   }
   function mdTableHtml(rows) {
@@ -3350,6 +3446,141 @@
       if (!String(v || '').trim()) { askMdResolved(cid, t, v); return; }
       setMdResolved(cid, t, v);
     });
+  }
+
+  /* ── A REQUIREMENT ACCOUNTED FOR IN WRITING ───────────────────────────
+     Kristen, 8 Dec, twice. On the 48-hour initial: "Can we also make this
+     section a manual override with provided explanation? [One client]
+     used us to assist to appointments starting in October with no hands-on
+     care, so no nurse assessment required. Once she started requiring
+     hands-on care in November, we completed an assessment." On the weekly
+     note: "We do keep clients active if we have future one-time visits
+     already on the schedule, so weekly notes are not required weeks we do
+     not have a visit."
+
+     Both are true and neither is visible to the server, which sees a care
+     start date and a week with nothing in it. The same shape as a
+     reassessment trigger a nurse handled by phone, so it gets the same
+     treatment and the same condition Courtney set on that one: the reason
+     is REQUIRED and is kept with the name and the date, because Maryland
+     expects an audit and a clearance with no reason is worse than the flag.
+
+     BOUND TO THE FACT, NOT THE CLIENT.
+       initial -- the care start date it was judged against. A client who is
+                  discharged and readmitted has a new start date and is
+                  judged again.
+       weekly  -- the weeks that had no note when the reason was written. A
+                  NEW week with no note is not covered and the requirement
+                  goes red again. Weeks ageing out of the twelve-week window
+                  do not disturb it, so the test is "every missing week was
+                  accounted for", not "the list is unchanged".
+
+     APPLIED TO THE ROW, ONCE. V1's _mdRow derives every Maryland row, and
+     the table, the tiles, the summary line, the filters and the detail panel
+     all read what it returns. Answering here means none of them can count a
+     requirement somebody has accounted for, and none of them needs to know
+     this exists. The server's own answer is kept beside it (okRaw,
+     missedWeeks12Raw) so the panel can still say what was set aside. */
+  const MD_WAIVE_REGS = { initial: 1, weekly: 1 };
+  function mdWaivers() {
+    try { return ((A().data || {}).shared || {}).mdWaived || {}; } catch (e) { return {}; }
+  }
+  function mdWaiveKey(cid, reg) { return String(cid) + '|' + String(reg); }
+  function mdMissedWeeks(r) {
+    return ((r && r.weeklyTouch) || []).filter(function (w) { return w && !w.touched; })
+      .map(function (w) { return String(w.week || ''); }).filter(Boolean).sort();
+  }
+  function mdWaiveFact(r, reg) {
+    if (reg === 'initial') return String(((r && r.initial) || {}).careStarted || '');
+    if (reg === 'weekly') return mdMissedWeeks(r).join(',');
+    return '';
+  }
+  function mdWaivedFor(r, reg) {
+    if (!r || !MD_WAIVE_REGS[reg]) return null;
+    const w = mdWaivers()[mdWaiveKey(r.cid, reg)];
+    if (!w || !String(w.why || '').trim()) return null;
+    if (reg === 'initial') return String(w.forFact || '') === mdWaiveFact(r, reg) ? w : null;
+    const had = String(w.forFact || '').split(',');
+    return mdMissedWeeks(r).every(function (wk) { return had.indexOf(wk) > -1; }) ? w : null;
+  }
+  function setMdWaived(r, reg, why) {
+    try {
+      if (roRefuse()) return false;
+      why = String(why || '').trim();
+      if (!r || !MD_WAIVE_REGS[reg] || !why) return false;
+      const d = A().data;
+      d.shared = d.shared || {};
+      d.shared.mdWaived = d.shared.mdWaived || {};
+      d.shared.mdWaived[mdWaiveKey(r.cid, reg)] = {
+        why: why.slice(0, 400), reg: reg,
+        by: (A().profile || {}).name || '', at: new Date().toISOString(),
+        forFact: mdWaiveFact(r, reg)
+      };
+      if (typeof window.queueSave === 'function') window.queueSave();
+      if (typeof showToast === 'function') showToast('Recorded, with your reason.');
+      repaintMd();
+      return true;
+    } catch (e) { return false; }
+  }
+  function clearMdWaived(cid, reg) {
+    try {
+      if (roRefuse()) return;
+      const d = A().data;
+      if (!d.shared || !d.shared.mdWaived) return;
+      delete d.shared.mdWaived[mdWaiveKey(cid, reg)];
+      if (typeof window.queueSave === 'function') window.queueSave();
+      if (typeof showToast === 'function') showToast('Back on the board.');
+      repaintMd();
+    } catch (e) {}
+  }
+  function askMdWaived(r, reg, prev) {
+    rdDialog({
+      title: reg === 'weekly' ? 'Why was no weekly note needed?' : 'Why does the 48-hour assessment not apply?',
+      body: 'This is kept with your name and today\u2019s date, and it is what we would ' +
+            'show an auditor who asks why the board stopped counting it. Say what happened.',
+      input: prev || '',
+      ok: 'Record the reason'
+    }).then(function (v) {
+      if (v === null) return;
+      if (!String(v || '').trim()) { askMdWaived(r, reg, v); return; }
+      setMdWaived(r, reg, v);
+    });
+  }
+  function installMdWaivers() {
+    const orig = window._mdRow;
+    if (typeof orig !== 'function' || orig.__rdWaive) return;
+    const wrapped = function () {
+      const out = orig.apply(this, arguments);
+      try {
+        const wi = mdWaivedFor(out, 'initial');
+        if (wi && out.initial && out.initial.ok === false)
+          out.initial = Object.assign({}, out.initial, { ok: true, okRaw: false, waived: wi });
+        const ww = mdWaivedFor(out, 'weekly');
+        if (ww && out.missedWeeks12 > 0) {
+          out.missedWeeks12Raw = out.missedWeeks12; out.missedWeeks12 = 0; out.weeklyWaived = ww;
+        }
+      } catch (e) {}
+      return out;
+    };
+    wrapped.__rdWaive = true;
+    window._mdRow = wrapped;
+  }
+  /* "A MOLST is on file", said by a person. See MD_REG_MOLST. */
+  function mdMolstFor(cid) {
+    try { return (((A().data || {}).shared || {}).mdMolst || {})[cid] || null; } catch (e) { return null; }
+  }
+  function setMdMolst(cid, on) {
+    try {
+      if (roRefuse()) return;
+      const d = A().data;
+      d.shared = d.shared || {};
+      d.shared.mdMolst = d.shared.mdMolst || {};
+      if (on) d.shared.mdMolst[cid] = { by: (A().profile || {}).name || '', at: new Date().toISOString() };
+      else delete d.shared.mdMolst[cid];
+      if (typeof window.queueSave === 'function') window.queueSave();
+      if (typeof showToast === 'function') showToast(on ? 'MOLST recorded as on file.' : 'Back to check by hand.');
+      repaintMd();
+    } catch (e) {}
   }
 
   function mdAddTodo(cid) {
@@ -4565,11 +4796,17 @@
        plan again, as long paragraphs. It pushes everything else down." */
 
     /* Care team preview. */
-    const team = (snap.data && snap.data.careTeam) || [];
+    /* The ongoing team first. Somebody who covered one visit is not shown
+       as one of the top three of the team; see wsTeam, and Courtney's
+       "[he] isn't one of our caregivers". Where nobody has two visits yet
+       (a brand new client) the list is shown as it stands. */
+    const teamAll = (snap.data && snap.data.careTeam) || [];
+    const teamOn = teamAll.filter(function (t) { return (t.visits || 0) >= 2; });
+    const team = teamOn.length ? teamOn : teamAll;
     if (team.length) out += block('Care team',
       '<ul class="rd-team">' + team.slice(0, 3).map(teamRow).join('') + '</ul>' +
-      (team.length > 3 ? '<button type="button" class="rd-link" data-go="team">All ' +
-        team.length + ' caregivers →</button>' : ''));
+      (teamAll.length > Math.min(3, team.length) ? '<button type="button" class="rd-link" data-go="team">All ' +
+        teamAll.length + ' caregivers on the schedule →</button>' : ''));
     else if (wait) out += block('Care team', wait);
     else if (snap.state === 'ready') out += block('Care team',
       quiet(sv.length ? 'No caregiver is named on any visit yet.'
@@ -4952,18 +5189,60 @@
   }
 
   /* ── SCHEDULE — who is coming, and when ─────────────────────────────── */
+  /* HOW FAR AHEAD THE SCHEDULE LOOKS. Courtney, 25 Nov: "Can we fix this so
+     we can choose the date range we want for the visits? This is a new
+     client through Tuesday and I want to get the visits to him for the
+     length of care."
+
+     The read was fixed at a week back and two weeks ahead. Four weeks ahead
+     is as far as the server will read for one client today, so those are
+     the two choices; the choice is per client and lasts the session. The
+     bar is drawn before the read is checked, so it stays put while the
+     longer window loads instead of vanishing and coming back. */
+  const SCH_RANGES = [[14, 'Next 2 weeks'], [28, 'Next 4 weeks']];
+  function schAhead(c) {
+    const S = window.TributeClientData;
+    return (S && S.scheduleAhead && c && c.vivId) ? S.scheduleAhead(c.vivId) : 14;
+  }
+  function schRangeBar(c) {
+    const S = window.TributeClientData;
+    if (!S || !S.setScheduleAhead || !c || !c.vivId) return '';
+    const cur = schAhead(c);
+    return '<div class="rd-sch-range" role="group" aria-label="How far ahead to show">' +
+      SCH_RANGES.map(function (o) {
+        return '<button type="button" class="rd-toggle' + (cur === o[0] ? ' on' : '') +
+          '" data-schfwd="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '">' + o[1] + '</button>';
+      }).join('') + '</div>';
+  }
+  function schWords(c) { return schAhead(c) > 14 ? 'four weeks' : 'two weeks'; }
+  function installSchRange() {
+    if (document.documentElement.dataset.rdSchRange) return;
+    document.documentElement.dataset.rdSchRange = '1';
+    document.addEventListener('click', function (ev) {
+      const b = ev.target && ev.target.closest && ev.target.closest('[data-schfwd]');
+      if (!b) return;
+      ev.stopPropagation();
+      let c = null;
+      try { c = (A().fn.get('clients') || []).filter(function (x) { return x.id === _selected; })[0]; } catch (e) {}
+      const S = window.TributeClientData;
+      if (!c || !c.vivId || !S || !S.setScheduleAhead) return;
+      S.setScheduleAhead(c.vivId, parseInt(b.dataset.schfwd, 10) || 14);
+      try { renderWorkspace(); } catch (e) {}
+    });
+  }
+
   function wsSchedule(c, snap) {
     const miss = unread(snap, 'the schedule');
-    if (miss) return block('', miss);
+    if (miss) return schRangeBar(c) + block('', miss);
     const sch = (snap.data && snap.data.schedule) || {};
     const all = (sch.visits || []).filter(function (v) { return !v.supervisory; });
     const today = localDay(0);
     const upcoming = all.filter(function (v) { return v.date >= today; });
 
-    let out = '';
+    let out = schRangeBar(c);
     if (sch.note) out += '<p class="rd-ws-warn">' + esc(sch.note) + '</p>';
     if (!upcoming.length) {
-      out += block('Upcoming', quiet('Nothing is scheduled for this client in the next two weeks.'));
+      out += block('Upcoming', quiet('Nothing is scheduled for this client in the next ' + schWords(c) + '.'));
     } else {
       const byDay = {};
       upcoming.forEach(function (v) { (byDay[v.date] = byDay[v.date] || []).push(v); });
@@ -4976,7 +5255,7 @@
 
     const past = all.filter(function (v) { return v.date < today; })
       .sort(function (a, b) { return b.date < a.date ? -1 : 1; });
-    if (past.length) out += '<details class="rd-more"><summary>Earlier this fortnight</summary>' +
+    if (past.length) out += '<details class="rd-more"><summary>The past week</summary>' +
       Object.keys(past.reduce(function (m, v) { m[v.date] = 1; return m; }, {})).sort().reverse()
         .map(function (d) {
           return '<div class="rd-past-d"><span>' + esc(dayLabel(d)) + '</span>' +
@@ -5004,8 +5283,7 @@
     if (miss) return block('', miss);
     const team = (snap.data && snap.data.careTeam) || [];
     let out = '';
-    if (!team.length) out += quiet('No caregiver is scheduled with this client in this fortnight.');
-    else out += '<ul class="rd-team big">' + team.map(function (t) {
+    const row = function (t) {
       const bits = [];
       if (t.days && t.days.length) bits.push(orderDays(t.days).join(' · '));
       bits.push(plural(t.visits, 'visit'));
@@ -5016,7 +5294,27 @@
           ? 'Next ' + esc(new Date(t.next).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }))
           : t.last ? 'Last ' + esc(new Date(t.last).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) : '') +
         '</span></li>';
-    }).join('') + '</ul>';
+    };
+    /* ONE VISIT IS NOT A PLACE ON THE TEAM. Courtney, 24 Nov, on a client
+       page: "[He] isn't one of our caregivers - her ongoing team is [two
+       others] only." He was listed because Viv keeps no care-team
+       roster, so this list is the schedule grouped by caregiver, and a
+       caregiver who covered a single visit was printed beside the two who
+       are there every week as though all three were the team.
+
+       Somebody with two or more visits in the window is on the team.
+       Somebody with exactly one is listed under them and called what they
+       are. Nobody is hidden: the person who covered Tuesday is worth
+       knowing about, just not as a member of the team. */
+    const ongoing = team.filter(function (t) { return (t.visits || 0) >= 2; });
+    const once = team.filter(function (t) { return (t.visits || 0) < 2; });
+    if (!team.length) out += quiet('No caregiver is scheduled with this client in these weeks.');
+    else {
+      if (ongoing.length) out += '<ul class="rd-team big">' + ongoing.map(row).join('') + '</ul>';
+      else out += quiet('Nobody has more than one visit with this client in these weeks.');
+      if (once.length) out += '<h5 class="rd-team-h">One visit only, likely covering</h5>' +
+        '<ul class="rd-team big rd-team-once">' + once.map(row).join('') + '</ul>';
+    }
     /* Honest about provenance: Viv holds no care-team roster, so this IS the
        schedule, grouped. The CSM's own note is kept beside it, not merged. */
     out += '<p class="rd-ws-quiet">From the schedule for ' +
@@ -5690,6 +5988,52 @@
      swapping it is enough for the bare call inside renderTodos to see it.
      Restored in a finally, because everything else that asks for the
      generated list -- the Today's list itself, the counts -- still needs it. */
+  /* THE CLIENT'S NAME ON A TO-DO OPENS THE CLIENT. Courtney, 24 Nov: "Can you
+     open the client profile directly from the to do list? e.g. if you click
+     on [a client's name], it will open in her client profile page."
+
+     V1 draws the row and prints the name as text. Its markup carries no
+     client id, so the rows are matched to the stored to-dos by position, in
+     the order V1 itself uses (open, then done), and nothing is linked unless
+     the two counts agree: a wrong link opens the wrong client, which is
+     worse than no link. The text node is split rather than the HTML
+     rewritten, so whatever else is in that line is left exactly as it is. */
+  function linkTodoClients() {
+    const host = $('#todo-list');
+    if (!host) return;
+    let td = [], cl = [];
+    try { td = A().fn.get('todos') || []; cl = A().fn.get('clients') || []; } catch (e) { return; }
+    const nameOf = {};
+    cl.forEach(function (c) { nameOf[c.id] = c.name; });
+    const order = td.filter(function (t) { return !t.done; })
+      .concat(td.filter(function (t) { return t.done; }));
+    const items = $$('.todo-item', host);
+    if (items.length !== order.length) return;
+    items.forEach(function (el, i) {
+      const t = order[i];
+      const nm = t && t.clientId && nameOf[t.clientId];
+      if (!nm) return;
+      const meta = el.querySelector('.todo-meta');
+      if (!meta || meta.querySelector('.rd-todo-cl')) return;
+      const w = document.createTreeWalker(meta, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) {
+        const at = n.nodeValue.indexOf(nm);
+        if (at < 0) continue;
+        const mid = n.splitText(at);
+        mid.splitText(nm.length);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rd-linkbtn rd-todo-cl';
+        b.textContent = nm;
+        b.title = 'Open ' + nm;
+        b.addEventListener('click', function (ev) { ev.stopPropagation(); openClient(t.clientId); });
+        mid.parentNode.replaceChild(b, mid);
+        break;
+      }
+    });
+  }
+
   function installTodos() {
     if (typeof window.renderTodos !== 'function' || window.renderTodos.__rd) return;
     const orig = window.renderTodos;
@@ -5697,7 +6041,10 @@
       const gen = window.generatedTodos;
       if (typeof gen === 'function') window.generatedTodos = function () { return []; };
       try { return orig.apply(this, arguments); }
-      finally { if (typeof gen === 'function') window.generatedTodos = gen; }
+      finally {
+        if (typeof gen === 'function') window.generatedTodos = gen;
+        try { linkTodoClients(); } catch (e) {}
+      }
     };
     wrapped.__rd = true;
     wrapped.original = orig;
@@ -6561,6 +6908,9 @@
          tile to count: the two-numbers-one-meaning fault, in a place the
          extension had just created. */
       const win = s60Win(c);
+      /* A client on hold has no onboarding to work and no clock running.
+         Their Pulse row above still stands. See isOnHold. */
+      if (isOnHold(c)) return;
       if (age !== null && age <= win) {
         const done = rowsFor('s60', c.id).length;
         /* AT RISK LEADS, AND SAYS WHY. This row read "Day 9 of 30 · nothing
@@ -6584,8 +6934,9 @@
                    why: s30Day(age, win) + ' · ' +
                         (risk ? (risk.why || 'at risk')
                               : (done ? plural(done, 'milestone') + ' logged' : 'nothing logged yet')),
-                   step: risk ? ('Work the checklist and brief ' + escalateFirst(c))
-                              : 'Work the onboarding checklist',
+                   /* Courtney, 1 Dec: "'Work the Checklist' is weird phrasing." */
+                   step: risk ? ('Go through the checklist and brief ' + escalateFirst(c))
+                              : 'Go through the onboarding checklist',
                    s30: s30Open(c),
                    tone: risk ? 'bad' : (done ? 'info' : 'warn') });
       }
@@ -6721,7 +7072,7 @@
       else if (onWatch(c)) b.push('watch');
       else if (dueThisWeek(c)) b.push('week');
       const age = c.startDate ? daysSince(c.startDate) : null;
-      if (age !== null && age <= 30) b.push('onboarding');
+      if (age !== null && age <= 30 && !isOnHold(c)) b.push('onboarding');
       // Keep anything the row carried that is not one of the four, such as
       // 'open', so a client with unfilled visits is still under that tile.
       (r.buckets || []).forEach(function (x) {
@@ -6863,7 +7214,7 @@
           '<th scope="col">Client</th><th scope="col">Why it\u2019s here</th>' +
           '<th scope="col" class="rd-td-tell">Who needs to know</th>' +
           '<th scope="col" class="rd-td-own">Owner</th>' +
-          '<th scope="col">Next step</th><th scope="col"><span class="rd-sr">Sort and open</span></th>' +
+          '<th scope="col">Suggested next step</th><th scope="col"><span class="rd-sr">Sort and open</span></th>' +
           '</tr></thead><tbody>' +
           vis.map(function (r) {
             /* A cadence exception leads with its own words, so it is toned
@@ -6884,6 +7235,12 @@
                  with the owner chip below it. A dash is not worth a line, so
                  nothing is written when there is nobody to tell. */
               '<td class="rd-td-w"><div class="rd-c2" title="' + esc(r.why) + '">' + why + '</div>' +
+                /* Courtney, 1 Dec: "if the CSM wants to read more about the AI
+                   summary about why the client needs attention, it opens to a
+                   wider box for them." The row is two clamped lines and Open
+                   leaves the page; this reads the whole note where they are. */
+                (r.isPulse && r.cid ? '<button type="button" class="rd-td-read" data-readcid="' + esc(r.cid) +
+                                      '">Read the full note</button>' : '') +
                 (r.s30 ? '<div class="rd-td-s30"><b>Success in 30:</b> ' + r.s30 +
                          ' milestone' + (r.s30 > 1 ? 's' : '') + ' open</div>' : '') +
                 (r.tell || r.owner
@@ -6935,6 +7292,46 @@
     $$('.rd-td-r[data-cid]', el).forEach(function (r) {
       onRowOpen(r, function () { openClient(r.dataset.cid); });
     });
+    $$('[data-readcid]', el).forEach(function (b) {
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); readPulse(b.dataset.readcid); });
+    });
+  }
+
+  /* THE WHOLE PULSE NOTE, IN A WIDE BOX, FROM HOME. Everything here is what
+     Pulse already wrote for this client and the client page already shows
+     under its banner; nothing is summarised a second time, so the two cannot
+     say different things. Every value goes through esc(): this is Viv and
+     model text, and rdDialog's html slot trusts what it is handed. */
+  function readPulse(cid) {
+    let c = null;
+    try { c = (A().fn.get('clients') || []).filter(function (x) { return x.id === cid; })[0]; } catch (e) {}
+    const pp = c ? pulseFor(c) : null;
+    if (!c || !pp) return;
+    const card = pp.card || {};
+    const lab = pulseLabel(pp);
+    const part = function (title, text) {
+      text = String(text || '').trim();
+      return text ? '<section class="rd-rp-s"><h4>' + esc(title) + '</h4><p>' + esc(text) + '</p></section>' : '';
+    };
+    const list = function (title, arr) {
+      arr = (arr || []).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+      return arr.length ? '<section class="rd-rp-s"><h4>' + esc(title) + '</h4><ul>' +
+        arr.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></section>' : '';
+    };
+    rdDialog({
+      wide: true, width: 720,
+      title: c.name + ((lab && lab.label) ? ' \u00b7 ' + lab.label : ''),
+      html: '<div class="rd-rp">' +
+        part('What is happening', pp.headline) +
+        part('What the record shows', card.documented) +
+        part('Who needs to know', card.whoNeedsToKnow) +
+        part('Already done', card.alreadyDone) +
+        part('Suggested next step', card.recommendedAction) +
+        list('Worth watching', pp.aiWatch) +
+        list('What Pulse counted', pp.reasons) +
+        '</div>',
+      cancel: 'Close', ok: 'Open client'
+    }).then(function (go) { if (go) openClient(cid); });
   }
 
   /* ── A COUNT COMPUTED BEFORE PULSE ARRIVES IS NOT A COUNT ─────────────────
@@ -7277,7 +7674,10 @@
   const RO_DATA = [
     ['data-s30ask', 'answer the caregiver question'],
     ['data-mdchk',  'mark a Maryland client checked'],
-    ['data-mdtodo', 'add a Maryland to-do']
+    ['data-mdtodo', 'add a Maryland to-do'],
+    ['data-waive', 'record why a Maryland requirement does not apply'],
+    ['data-waiveundo', 'put a Maryland requirement back'],
+    ['data-molst', 'record a MOLST as on file']
   ];
   const RO_NOTE = 'rd-ro-note';
   /* Refuse AND say why. roActive() only answers the question; a write that
@@ -8261,6 +8661,7 @@
      launchProfile is async and awaits loadDataFromFile, so clearing before
      it runs is both early enough and safe: there is nothing of the new
      profile to clear yet. */
+  let _profileOpened = false;
   function hookProfileSwitch() {
     const orig = window.launchProfile;
     if (typeof orig !== 'function' || orig.__rdProfile) return;
@@ -8271,7 +8672,26 @@
          the profile is here would answer with the one being left. */
       try { resetViewState(); } catch (e) {}
       _stateProfile = null;
-      return orig.apply(this, arguments);
+      /* AND THE NEXT PERSON STARTS ON HOME. Courtney, 1 Dec: "Can you make
+         sure it always resets back to the home screen when we open it from
+         the primary menu?" The state above was cleared on a switch and the
+         PAGE was not, so opening Julia after Emily landed on whichever page
+         Emily had been left on, now empty of Emily.
+
+         Only on a switch. The first profile of a session is opened by the
+         router, which may be restoring a link somebody was sent; sending
+         that to Home would break every deep link into the Hub. */
+      const switching = _profileOpened;
+      _profileOpened = true;
+      const r = orig.apply(this, arguments);
+      if (switching) {
+        Promise.resolve(r).then(function () {
+          const nv = $('.nav-item[data-page="home"]');
+          if (nv) nv.click();
+          else if (typeof window.showPage === 'function') window.showPage('home');
+        }).catch(function () {});
+      }
+      return r;
     };
     wrapped.__rdProfile = true;
     window.launchProfile = wrapped;
@@ -8281,6 +8701,8 @@
     mountPalette();
     hookProfileSwitch();
     hookShowPage();
+    installMdWaivers();
+    installSchRange();
     installVivOrder();
     installReadOnlyMarks();
     installVivFreshness();
@@ -8349,6 +8771,11 @@
     mdResolvedFor: mdResolvedFor,
     askMdResolved: askMdResolved,
     clearMdResolved: clearMdResolved,
+    mdWaivedFor: mdWaivedFor,
+    askMdWaived: askMdWaived,
+    clearMdWaived: clearMdWaived,
+    mdMolstFor: mdMolstFor,
+    setMdMolst: setMdMolst,
     select: function (cid) { if (_selected !== cid) selectClient(cid); },
     deselect: function () { if (_selected) deselectClient(); },
     // v2-onboarding.js calls this after a proof is saved or a tick removed,

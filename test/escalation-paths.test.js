@@ -51,7 +51,7 @@ ok('...and a Senior CSM exists to receive Maryland',
 ok('there is a short form for a line of text', /function escalateFirst\(c\) \{/.test(RD));
 ok('...which falls back to the honest generic', /: 'your manager';/.test(RD));
 ok('Today\'s At Risk step names them',
-   /'Work the checklist and brief ' \+ escalateFirst\(c\)/.test(RD));
+   /'Go through the checklist and brief ' \+ escalateFirst\(c\)/.test(RD));
 ok('the client page says who to take it to',
    /<span class="rd-s30-esc">Take this to ' \+ esc\(e\.name\)/.test(RD) && /\.rd-s30-esc \{/.test(CSS));
 /* Only At Risk. A line telling a CSM who to escalate to on an On Track

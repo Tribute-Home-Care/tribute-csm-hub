@@ -30,7 +30,11 @@ const ok = (n, c) => { if (c) { pass++; console.log('  PASS  ' + n); } else { fa
 
 const WANT = [['all', 'All clients'], ['attention', 'Needs action'],
               ['watch', 'Watch'], ['onboarding', 'Success in 30'],
-              ['soon', 'Due this week'], ['covering', 'Covering']];
+              ['soon', 'Due this week'], ['covering', 'Covering'],
+              /* A seventh, 10 Dec (Emily: "separately sort clients on-hold so they
+                 are not being flagged"). Last in the list, and drawn only when
+                 somebody is on hold, so her six are still what a CSM sees. */
+              ['hold', 'On hold']];
 
 // v2/redesign.js is GENERATED from the prototype by build-v2.py. Assert both,
 // or an edit to the generated copy alone is reverted by the next build with
@@ -48,6 +52,8 @@ for (const [label, p] of FILES) {
   if (!m) continue;
   const got = [...m[1].matchAll(/\['([a-z0-9]+)',\s*'([^']+)'\]/g)].map(x => [x[1], x[2]]);
   ok(label + ': six chips, in her order', JSON.stringify(got) === JSON.stringify(WANT));
+  ok(label + ': ...and On hold is drawn only when somebody is on hold',
+     /VIEWS\.filter\(function \(v\) \{ return v\[0\] !== 'hold' \|\| counts\.hold; \}\)/.test(SRC));
 
   /* The split is the point, so it is asserted rather than left to the labels.
      Watch and Due this week must not be able to claim the same client, and

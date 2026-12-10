@@ -89,7 +89,7 @@ ok('...and says which day through the one shared label',
    a Hub where three markets report to two different people the category is
    what sends somebody to the wrong person. */
 ok('...and gives a different next step, naming who to take it to',
-   /'Work the checklist and brief ' \+ escalateFirst\(c\)/.test(row));
+   /'Go through the checklist and brief ' \+ escalateFirst\(c\)/.test(row));
 
 /* ── 5. THE DOUBLE-COUNTING RULE ───────────────────────────────────────── */
 /* Nothing here may reach the Pulse score. The score is built server side; the

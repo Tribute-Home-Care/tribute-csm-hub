@@ -123,7 +123,7 @@ ok('the layer\'s write controls are listed by their data attribute',
    attrs.length >= 3 && attrs.indexOf('data-s30ask') > -1 &&
    attrs.indexOf('data-mdchk') > -1 && attrs.indexOf('data-mdtodo') > -1);
 ok('...and each one is really on a control in the layer',
-   attrs.every(a => RD2.indexOf(a + '="') > -1));
+   attrs.every(a => (RD2 + read('v2/workflows.js')).indexOf(a + '="') > -1));
 ok('...and the guard selects them by attribute, not by onclick',
    /pair\[0\]\.indexOf\('data-'\) === 0\n?\s*\? '\[' \+ pair\[0\] \+ '\]' : '\[onclick\^="' \+ pair\[0\] \+ '"\]'/.test(RD2));
 ok('...and both lists are walked', /RO_SAVE\.concat\(RO_DATA\)\.forEach/.test(RD2));

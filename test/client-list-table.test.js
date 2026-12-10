@@ -200,7 +200,7 @@ ok('it takes whatever bar is there, whoever built it',
    box vanished and getElementById('cm-search') returned null from then on, so
    nothing could put it back. Caught on the live page, not by a test. */
 ok('only the chips are repainted, not the row holding the moved controls',
-   /chips\.innerHTML = VIEWS\.map/.test(CODE) && !/viewBar\.innerHTML = VIEWS\.map/.test(CODE));
+   /chips\.innerHTML = VIEWS\.filter\([\s\S]{0,90}?\)\.map/.test(CODE) && !/viewBar\.innerHTML = VIEWS\.map/.test(CODE));
 ok('...and the chips live in a box of their own', /chips\.id = 'rd-chips';/.test(CODE));
 ok('...which is the tablist now, since the row holds more than tabs',
    /chips\.setAttribute\('role', 'tablist'\)/.test(CODE) &&

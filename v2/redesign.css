@@ -3350,6 +3350,12 @@ input.ob-cb:disabled { opacity: .5; cursor: not-allowed; }
 .rd-md-c.ok { color: #3D7A5B; }
 .rd-md-c.bad { color: #B4453C; }
 .rd-md-c.none { color: #C9C2B6; }
+/* Does not apply to this client: a dash, quieter than a "not known" dot. */
+.rd-md-c.na { color: #C9C2B6; font-size: 13px; }
+/* A requirement somebody accounted for in writing, on the detail panel. */
+.md-waive { display: block; margin-top: 6px; font-size: 12.5px; color: var(--ink-2, #5C554C); }
+.md-waive em { display: block; font-style: normal; font-size: 11.5px; color: var(--ink-3, #8C857B); margin-top: 2px; }
+.md-waive-b { margin-top: 6px; }
 .rd-md-csm { font-size: 12px; color: var(--ink-2, #5C554C); white-space: nowrap; }
 .rd-md-when { display: block; font-size: 11px; font-weight: 500; color: var(--ink-3, #8C857B); margin-top: 2px; }
 .rd-md-r { cursor: pointer; }
@@ -4029,3 +4035,24 @@ input.ob-cb:disabled { opacity: .5; cursor: not-allowed; }
 /* The arithmetic under the coverage progress bar: how many of the red rows
    are actually a confirmation rather than a blank page. */
 .rd-cov-base { font-size: 11.5px; line-height: 1.5; color: var(--muted); margin: 6px 0 0; }
+
+
+/* ── 10 Dec: feedback queue ─────────────────────────────────────────── */
+/* Home: read the whole Pulse note without leaving the page. */
+.rd-td-read { display: inline-block; margin-top: 4px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: 12.5px; color: var(--ink-2, #5C554C); text-decoration: underline;
+  text-underline-offset: 2px; cursor: pointer; }
+.rd-td-read:hover, .rd-td-read:focus-visible { color: var(--ink, #1C1A17); }
+.rd-rp-s { margin: 0 0 14px; }
+.rd-rp-s h4 { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--ink-3, #8C857B); }
+.rd-rp-s p, .rd-rp-s li { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink, #1C1A17); }
+.rd-rp-s ul { margin: 0; padding-left: 18px; }
+/* To-do: the client's name opens the client. */
+.rd-todo-cl { font: inherit; padding: 0; }
+/* Client schedule: how far ahead to look. */
+.rd-sch-range { display: flex; gap: 6px; margin: 0 0 12px; }
+/* Care team: somebody who covered one visit is listed, apart from the team. */
+.rd-team-h { margin: 12px 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--ink-3, #8C857B); }
+.rd-team-once .rd-team-n { font-weight: 400; color: var(--ink-2, #5C554C); }

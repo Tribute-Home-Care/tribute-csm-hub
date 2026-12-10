@@ -59,8 +59,16 @@
     } catch (e) {}
   }
 
+  /* HOW FAR AHEAD ONE CLIENT'S SCHEDULE IS READ (Courtney, 25 Nov). Fourteen
+     days is the server's default and is sent as no parameter at all, so the
+     ordinary read keeps hitting the cache entry it always has. The server
+     reads at most 28 days ahead for one client. */
+  var ahead = {};           // vivId -> days forward
   var KIND = {
-    client:   function (cid) { return '?endpoint=csm_client&cid=' + encodeURIComponent(cid); },
+    client:   function (cid) {
+      var f = ahead[cid];
+      return '?endpoint=csm_client&cid=' + encodeURIComponent(cid) + (f && f !== 14 ? '&fwd=' + f : '');
+    },
     careplan: function (cid) { return '?endpoint=csm_careplan&cid=' + encodeURIComponent(cid); }
   };
 
@@ -202,6 +210,20 @@
 
   window.TributeClientData = {
     client:   function (cid) { return snapshot(cid, 'client'); },
+    scheduleAhead: function (cid) { return ahead[cid] || 14; },
+    /* Changing the window is a new question, so the old answer is dropped
+       and read again rather than shown under the new label. */
+    setScheduleAhead: function (cid, days) {
+      days = Math.max(1, Math.min(28, parseInt(days, 10) || 14));
+      if ((ahead[cid] || 14) === days) return;
+      ahead[cid] = days;
+      var e = entry(cid, 'client');
+      var again = function () { e.state = 'idle'; e.at = 0; e.data = null; e.error = null; load(cid, 'client'); };
+      /* A read already in flight is for the OLD window. Asking again now
+         would be handed that same promise, so wait for it and then ask. */
+      if (e.state === 'loading' && e.promise) e.promise.then(again, again);
+      else again();
+    },
     /* Contacts for one client, from whichever source has them. The full
        client read wins when it is loaded, because it is this client's record
        as it stands rather than a nightly crawl; the bulk answer is the

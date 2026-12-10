@@ -279,7 +279,7 @@ ok('rows are reachable by keyboard', /ev\.key === 'Enter' \|\| ev\.key === ' '/.
 ok('the list is a titled card with her three column headings',
    /rd-td-card/.test(CODE) && /Today.u2019s list .u2014 work top to bottom/.test(CODE) &&
    /scope="col">Client</.test(CODE) && /scope="col">Why it.u2019s here</.test(CODE) &&
-   /scope="col">Next step</.test(CODE));
+   /scope="col">Suggested next step</.test(CODE));
 ok('...the tier is a pill under the name', /rd-td-tier/.test(CODE) &&
    /\.rd-td-tier\.high/.test(CSS) && /\.rd-td-tier\.low/.test(CSS));
 ok('...the reason is labelled and takes the row s tone',

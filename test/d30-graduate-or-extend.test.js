@@ -129,14 +129,14 @@ ok('the At Risk signal keeps watching them', /inFirstDays\(c, s60Win\(c\)\)/.tes
    row over the window too. Otherwise an extended client At Risk on day 35 is
    counted by the Clients chip and has no row for Home's tile to count. */
 ok('...and Today builds them a row for the whole window',
-   /const win = s60Win\(c\);\n\s*if \(age !== null && age <= win\) \{/.test(RD));
+   /const win = s60Win\(c\);\n[\s\S]{0,260}?if \(age !== null && age <= win\) \{/.test(RD));
 ok('...which says Success in 60 once they are extended',
    /\(win > 30 \? 'Success in 60' : 'Success in 30'\)/.test(RD));
 
 /* HER TILE IS STILL HER TILE. Home's fourth tile reads "In first 30 days".
    An extension continues the checks; it does not rename the tile. */
 ok('Home\'s In first 30 days tile still means thirty',
-   /if \(age !== null && age <= 30\) b\.push\('onboarding'\);/.test(RD) &&
+   /if \(age !== null && age <= 30 && !isOnHold\(c\)\) b\.push\('onboarding'\);/.test(RD) &&
    /\['onboarding', 'In first 30 days'\]/.test(RD));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

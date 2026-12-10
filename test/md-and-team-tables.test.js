@@ -78,7 +78,7 @@ ok('V1\'s pill row is found before the host is inserted', (() => {
 ok('the columns are generated from the reg list, not written out',
    /mdRegs\(\)\.map\(function \(g\) \{/.test(CODE) && /MD_SHORT\[g\[0\]\] \|\| g\[0\]/.test(CODE));
 ok('...which is index.html\'s six plus the care plan',
-   /function mdRegs\(\)/.test(CODE) && /return base\.concat\(MD_REGS_EXTRA\);/.test(CODE) &&
+   /function mdRegs\(\)/.test(CODE) && /return base\.concat\(MD_REGS_EXTRA\)\.concat\(mdHasCodeStatus\(\) \? \[MD_REG_MOLST\] : \[\]\);/.test(CODE) &&
    /\['careplan', 'Tribute Care Plan on file and approved'\]/.test(CODE));
 ok('...and it is seven columns now', (() => {
   const base = ((HUB.match(/const MD_REGS=\[[\s\S]*?\];/) || [''])[0].match(/\['[a-z]+',/g) || []).length;
@@ -106,7 +106,15 @@ ok('...and every reg in index.html has a short name',
    the detail panel cannot disagree about one client. */
 const ST = (CODE.match(/function mdStates\(r\) \{[\s\S]*?\n  \}/) || [''])[0];
 ok('there is one place deciding each requirement', !!ST);
+/* mdStates asks two neighbours: which triggers are still open, and whether a
+   nurse has recorded a MOLST. Stood in for here so the function can be run
+   on its own. */
+const mdOpenTriggers = (r) => (r && r.reassessmentOwed) || [];
+const mdMolstFor = () => null;
 const mdStates = eval('(' + ST + ')');
+ok('MOLST does not apply to a client who is not DNR or DNI', mdStates({ initial: {} }).molst === 'na');
+ok('...and is a check by hand, never a pass, for one who is',
+   mdStates({ initial: {}, dnr: true }).molst === null);
 const base = { lastAssessment: null, initial: {}, reassessmentOwed: [], touchSource: null };
 ok('nothing on file reads as "cannot judge", not as a pass',
    mdStates(base).cadence === null && mdStates(base).annual === null && mdStates(base).initial === null);
@@ -234,7 +242,7 @@ ok('self is excluded, as V1 already excludes it',
 /* daysAgo returns 0 for care starting today, so (daysAgo || 999) <= 30
    dropped the newest client. Still live in V1; not repeated here. */
 ok('the first-30 count uses the null-checked helper, not the falsy one',
-   /return inFirstDays\(c, 30\); \}\)\.length,/.test(CODE) &&
+   /return inFirstDays\(c, 30\)(?: && !isOnHold\(c\))?; \}\)\.length,/.test(CODE) &&
    !/\(daysAgo\(c\.startDate\) \|\| 999\) <= 30/.test(CODE));
 /* V1's card reads `trackable.length ? ... : 100`, so a CSM with no client
    on a visit cadence showed 100% visit compliance: a number that says

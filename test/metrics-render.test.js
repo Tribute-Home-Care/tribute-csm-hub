@@ -115,8 +115,13 @@ const APP = { account: { username: 'admin.two@example.test' }, profileForAccount
       { id: 'c3', name: 'Synthetic Three', tier: 'Low', freq: 'NA', isOffice: true }],
       touchpoints: [{ clientId: 'c1', date: '2026-11-01' }], checkins: [] },
     jada: { clients: [{ id: 'c4', name: 'Synthetic Four', tier: 'Medium', freq: '90',
-      lastVisit: '2026-11-01', visitDeferred: true }],
-      touchpoints: [{ clientId: 'c4', date: '2026-11-02' }], checkins: [] },
+      /* RELATIVE TO TODAY. These were fixed dates in November, and thirty
+         days later the touchpoint had aged past its cadence, so this client
+         was flagged for a reason unrelated to the deferred visit the case
+         exists to test. The suite went red on 3 December with no code
+         change. A fixture about "recent" has to stay recent. */
+      lastVisit: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), visitDeferred: true }],
+      touchpoints: [{ clientId: 'c4', date: new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10) }], checkins: [] },
     sam: { clients: [{ id: 'c9', name: 'Should Not Appear', tier: 'High' }], touchpoints: [], checkins: [] } } } };
 
 const reply = (body) => async (u) => ({ ok: true,
