@@ -8,7 +8,7 @@
 <meta http-equiv="Expires" content="0">
 <title>Tribute CSM Hub</title>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
-<script src="../entra-auth.js?v=2026-12-11T12:31"></script>
+<script src="../entra-auth.js?v=2026-12-14T09:47"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23FF5A1F'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2085,7 +2085,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-11T12:32';
+const HUB_BUILD='2026-12-14T09:48';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
@@ -8790,6 +8790,15 @@ const VIV_PROXY='https://tribute-api-prod-bkc4hfcwf3f2f6bf.centralus-01.azureweb
    here is typed in, so the KPI log below stays for reflection notes. */
 let _ksfLive=null,_ksfLiveAt=0;
 const KSF_LIVE_METRICS=[
+  /* THE CSM'S OWN NPS (Courtney, 2026-12-14: "NPS isn't correct on any of
+     theirs"). The tile used to show the market's last month, +100 on five
+     responses, under a heading that says "your caseload". Now it is the
+     responses from the CSM's own clients, year to date. */
+  {key:'nps',name:'Your NPS',target:70,dir:'up',nps:true,own:true,ytd:true},
+  /* The comparison figures (mkt) are the COMPANY, year to date, for every CSM
+     (Courtney, same day: two CSMs' "company" closure rates differed, because
+     one was shown her market and the other the company, both for one month).
+     A manager's team view keeps its market and month. */
   {key:'nps',name:'NPS',target:70,dir:'up',nps:true,mkt:true},
   {key:'dissat',name:'Dissatisfaction terminations',target:0.01,dir:'down',dp:2},
   {key:'cadence',name:'Visit cadence',target:1,dir:'up'},
@@ -8832,24 +8841,27 @@ async function renderKsfLive(targetId){
   const st=(k,v)=>v==null?'na':(k.dir==='up'?(v>=k.target-1e-9?'on':v>=k.target*0.9?'near':'off'):(v<k.target?'on':v<=k.target*1.1?'near':'off'));
   const col={on:'#0F6E56',near:'#92580B',off:'#C0392B',na:'#B7B0A6'}, bg={on:'#E2F2EC',near:'#F8EEDB',off:'#F8E5E2',na:'#F1EEE8'};
   const label=new Date(mo+'-15').toLocaleString('en-US',{month:'long',year:'numeric'});
+  const ytdOf=(by,k)=>{
+    if(!by)return null;
+    const yr=mo.slice(0,4); let num=0,den=0;
+    Object.keys(by).forEach(p=>{ if(p.slice(0,4)===yr&&p<=mo&&by[p]){ num+=by[p].num||0; den+=by[p].den||0; } });
+    return den?{num,den,value:(num/den)*(k.nps?100:1)}:{num:0,den:0,value:null};
+  };
   const cellFor=k=>{
-    if(k.own){
-      const by=M[k.key]&&M[k.key].byCsm&&M[k.key].byCsm[P.id]; if(!by)return null;
-      const yr=mo.slice(0,4); let num=0,den=0;
-      Object.keys(by).forEach(p=>{ if(p.slice(0,4)===yr&&p<=mo&&by[p]){ num+=by[p].num||0; den+=by[p].den||0; } });
-      return den?{num,den,value:num/den}:{num:0,den:0,value:null};
-    }
+    if(k.own) return ytdOf(M[k.key]&&M[k.key].byCsm&&M[k.key].byCsm[P.id],k);
+    if(!team&&k.mkt) return ytdOf(M[k.key]&&M[k.key].ALL,k);
     if(!team&&!k.mkt){const c=M[k.key]&&M[k.key].byCsm&&M[k.key].byCsm[P.id]&&M[k.key].byCsm[P.id][mo];return c||null;}
     return (M[k.key]&&M[k.key][scope]&&M[k.key][scope][mo])||null;
   };
   const tiles=KSF_LIVE_METRICS.filter(k=>!k.own||(!team&&M[k.key]&&M[k.key].byCsm)).map(k=>{const c=cellFor(k),v=c?c.value:null,s=st(k,v);
-    const frac=c&&c.den!=null&&!k.nps?`${c.num} of ${c.den}`:(k.nps&&c&&c.den?`${c.den} responses`:'');
+    const frac=c&&c.den!=null&&!k.nps?`${c.num} of ${c.den}`:(k.nps&&c&&c.den?`${c.den} response${c.den===1?'':'s'}`:'');
+    const thru=' · '+mo.slice(0,4)+' through '+new Date(mo+'-15').toLocaleString('en-US',{month:'short'});
     const tgt=k.nps?'≥ '+k.target:(k.dir==='up'?(k.target>=1?'100%':'≥ '+(k.target*100)+'%'):'< '+(k.target*100)+'%');
     return `<div style="border:1px solid #EAE6DF;border-radius:10px;padding:10px 12px;background:#fff;">
-      <div style="font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#8C857B;">${k.name}${(!team&&k.mkt)?(scope==='ALL'?' · company':' · market'):(k.ytd?' · '+mo.slice(0,4)+' through '+new Date(mo+'-15').toLocaleString('en-US',{month:'short'}):'')}</div>
+      <div style="font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#8C857B;">${k.name}${(!team&&k.mkt)?' · company'+thru:(k.ytd?thru:'')}</div>
       <div style="display:flex;align-items:baseline;gap:8px;margin-top:4px;"><span style="font-size:22px;font-weight:600;color:${v==null?'#B7B0A6':'#1C1A17'}">${fmt(k,v)}</span>
       <span style="font-size:10px;font-weight:700;text-transform:uppercase;border-radius:999px;padding:2px 7px;background:${bg[s]};color:${col[s]}">${{on:'On target',near:'Close',off:'Off target',na:'No data'}[s]}</span></div>
-      <div style="font-size:11.5px;color:#8C857B;margin-top:2px;">Target ${tgt}${frac?' · '+frac+(k.own?' leads you took':''):''}</div></div>`;}).join('');
+      <div style="font-size:11.5px;color:#8C857B;margin-top:2px;">Target ${tgt}${frac?' · '+frac+(k.own?(k.nps?' from your clients':' leads you took'):''):''}</div></div>`;}).join('');
   const who=team?(scope==='ALL'?'Company':({MA:'Massachusetts',MD:'Maryland',IL:'Illinois'}[scope])):'Your caseload';
   host.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
     <div class="ct" style="margin:0">CSM KSF · ${who} · ${label}</div>
