@@ -30,7 +30,7 @@
   })();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
-<script src="./entra-auth.js?v=2026-12-14T20:33"></script>
+<script src="./entra-auth.js?v=2026-12-17T10:24"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23FF5A1F'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2096,7 +2096,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-14T20:33';
+const HUB_BUILD='2026-12-17T10:24';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
@@ -7038,6 +7038,16 @@ function _cmLastOnSite(name){
 function _cmIsServiceType(n){
   return /^(other|community at large|private home|home)$/i.test(String(n||'').trim());
 }
+// The main contact as the All communities list shows it: who, their role, and
+// how to reach them, so nobody has to open the community to find a number.
+function _cmMainCell(d){
+  d=d||{};
+  if(!d.mainContact&&!d.mainPhone&&!d.mainEmail) return '<span style="color:#8C857B;">not picked yet</span>';
+  const reach=[d.mainPhone,d.mainEmail].filter(Boolean).map(escHtml).join(' · ');
+  return (d.mainContact?'<b>'+escHtml(d.mainContact)+'</b>':'')
+    +(d.mainTitle?'<div style="font-size:10.5px;color:#8C857B;">'+escHtml(d.mainTitle)+'</div>':'')
+    +(reach?'<div style="font-size:11px;color:#57524A;">'+reach+'</div>':'');
+}
 function _cmCadence(name){
   const d=((DATA.shared&&DATA.shared.communities)||{})[name]||{};
   return d.cadence||{weeklyEmail:false,monthlyVisit:false,weeklyMeeting:false,visitList:''};
@@ -7073,15 +7083,17 @@ async function renderCommunityTracker(refresh){
         const parts=Object.entries(h).sort((a,b)=>String(b[1].when).localeCompare(String(a[1].when))).slice(0,2)
           .map(([k,v])=>escHtml(k.replace('Email sent to contact','email'))+' '+_cmDate(v.when)+' · '+escHtml(String(v.rep||'').split(' ')[0]));
         return parts.join('<br>');})()}</td>
+      <td style="padding:8px;font-size:12px;color:#3D3833;">${_cmMainCell(dirs[n])}</td>
       <td style="padding:8px;font-size:11.5px;color:#57524A;">${escHtml(chips)}</td>
       <td style="padding:8px 0 8px 8px;text-align:right;"><button class="btn btn-sm btn-o" style="font-size:10.5px;" onclick="selectCommunity('${escHtml(n).replace(/'/g,"\\'")}')">Open</button></td></tr>`;
   }).join('');
-  el.innerHTML=`<table style="width:100%;border-collapse:collapse;min-width:640px;">
+  el.innerHTML=`<table style="width:100%;border-collapse:collapse;min-width:780px;">
     <thead><tr style="border-bottom:1px solid #EAE6DF;">
       <th style="text-align:left;padding:0 10px 7px 0;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#8C857B;">Community</th>
       <th style="text-align:left;padding:0 8px 7px;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#8C857B;">Last CSM on site</th>
       <th style="text-align:left;padding:0 8px 7px;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#8C857B;">Last email</th>
       <th style="text-align:left;padding:0 8px 7px;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#8C857B;">HubSpot (sales)</th>
+      <th style="text-align:left;padding:0 8px 7px;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#8C857B;">Main contact</th>
       <th style="text-align:left;padding:0 8px 7px;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#8C857B;">Committed cadence</th>
       <th></th></tr></thead><tbody>${rows}</tbody></table>
     <p style="font-size:11px;color:#8C857B;margin-top:8px;">Rows shade when a committed cadence has slipped. <b>On site</b> = the most recent CSM home visit (Viv or logged here) or meeting logged in HubSpot, whichever is later. <b>HubSpot (sales)</b> shows the latest logged activity by anyone — Sales included. Calls and emails do not count as being on site.</p>`;
@@ -7100,9 +7112,13 @@ function renderCommunityDetail(){
   const clientsHere=[];PROFILES.forEach(p=>get('clients',p.id).forEach(c=>{if((c.loc||'').trim()===_cmDirSel)clientsHere.push(c.name+' ('+p.name.split(' ')[0]+')');}));
   el.innerHTML=`<div class="ct" style="margin-bottom:4px;">${escHtml(_cmDirSel)}</div>
     <p style="font-size:11.5px;color:#8C857B;margin-bottom:12px;">${clientsHere.length?'Clients here: '+clientsHere.map(escHtml).join(', '):'No active clients here right now.'}</p>
+    <div id="cmd-hs" style="background:#F7F4EF;border-radius:9px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#57524A;"></div>
+    <datalist id="cmd-hs-list"></datalist>
     <div class="g2">
-      <div class="fg"><label class="fl">Main contact (front desk / director)</label><input type="text" class="fc" id="cmd-main" value="${escHtml(d.mainContact||'')}"></div>
+      <div class="fg"><label class="fl">Main contact</label><input type="text" class="fc" id="cmd-main" value="${escHtml(d.mainContact||'')}"></div>
+      <div class="fg"><label class="fl">Role</label><input type="text" class="fc" id="cmd-title" placeholder="e.g. Resident Care Director" value="${escHtml(d.mainTitle||'')}"></div>
       <div class="fg"><label class="fl">Main phone</label><input type="text" class="fc" id="cmd-phone" value="${escHtml(d.mainPhone||'')}"></div>
+      <div class="fg"><label class="fl">Main email</label><input type="text" class="fc" id="cmd-email" value="${escHtml(d.mainEmail||'')}"></div>
     </div>
     <div class="fl" style="margin-bottom:6px;">Levels of care — who to call</div>
     <div id="cmd-levels">${levels.map((l,i)=>_levelRow(l,i)).join('')}</div>
@@ -7120,10 +7136,73 @@ function renderCommunityDetail(){
       <span style="font-size:11px;color:#8C857B;">${d.updatedAt?'Updated '+new Date(d.updatedAt).toLocaleDateString()+(d.updatedBy?' by '+escHtml(d.updatedBy):''):'Not yet filled in'}</span>
       <button class="btn btn-p" onclick="saveCommunity()">Save directory entry</button>
     </div>`;
+  _cmDrawHsPicker();
+  const _k=_cmNorm(_cmDirSel), _name=_cmDirSel;
+  if(!_cmContacts[_k]) loadCommunityContacts(_name).then(()=>{ if(_cmDirSel===_name)_cmDrawHsPicker(); });
+}
+/* CONTACTS FROM HUBSPOT (CSM meeting, 17 Dec 2026). Nobody had filled in a
+   single community's contacts, because it meant typing every one by hand while
+   HubSpot already holds the people Sales and the CSMs talk to there. The
+   server returns the contacts on the HubSpot company whose name is this
+   community's name; the CSM picks, checks and saves. Nothing is saved until
+   they press Save, and nothing is written back to HubSpot. */
+let _cmContacts={};
+async function loadCommunityContacts(name){
+  const k=_cmNorm(name);
+  try{
+    const r=await fetch(VIV_PROXY+'?endpoint=community_contacts&name='+encodeURIComponent(name),{headers:await dataHeaders()});
+    const j=await r.json();
+    _cmContacts[k]=(r.ok&&j&&!j.error)?j:{error:(j&&j.error)||('HTTP '+r.status)};
+  }catch(e){ _cmContacts[k]={error:String(e&&e.message||e)}; }
+  // A failure is not remembered, so opening the community again tries again.
+  const out=_cmContacts[k]; if(out.error) delete _cmContacts[k];
+  return out;
+}
+function _cmHsLabel(c){
+  return c.name+(c.title?' · '+c.title:'')+((c.phone||c.email)?'':' · no phone or email in HubSpot');
+}
+function _cmDrawHsPicker(last){
+  const box=document.getElementById('cmd-hs'); if(!box||!_cmDirSel)return;
+  const dl=document.getElementById('cmd-hs-list');
+  const r=_cmContacts[_cmNorm(_cmDirSel)]||last;
+  if(!r){ box.innerHTML='Looking this community up in HubSpot…'; return; }
+  if(r.error){ box.innerHTML='HubSpot could not be reached just now, so there is no list to pick from. You can still type the contacts in.'; return; }
+  if(!r.company){
+    box.innerHTML='No company in HubSpot has exactly this name, so there is no list to pick from. Type the contacts in below.'
+      +((r.candidates&&r.candidates.length)?' Closest names in HubSpot: '+r.candidates.map(escHtml).join(', ')+'.':'');
+    return; }
+  if(!r.contacts.length){ box.innerHTML='HubSpot has '+escHtml(r.company.name)+' but no contacts on it yet. Type the contacts in below.'; return; }
+  box.innerHTML=`<label class="fl" for="cmd-hs-pick" style="margin-bottom:4px;">Pick the main contact from HubSpot (${r.contacts.length} at ${escHtml(r.company.name)})</label>
+    <select class="fc" id="cmd-hs-pick" onchange="_cmPickMain(this.value)">
+      <option value="">Choose a contact…</option>
+      ${r.contacts.map((c,i)=>`<option value="${i}">${escHtml(_cmHsLabel(c))}</option>`).join('')}
+    </select>
+    <div style="margin-top:6px;">Picking one fills in the boxes below. Check it, then save. The same names come up when you type in "Who to call" for a level of care.</div>`;
+  if(dl) dl.innerHTML=r.contacts.map(c=>`<option value="${escHtml(c.name)}">${escHtml(c.title||'')}</option>`).join('');
+}
+function _cmPickMain(i){
+  const r=_cmContacts[_cmNorm(_cmDirSel)]; const c=r&&r.contacts&&r.contacts[Number(i)];
+  if(i===''||!c)return;
+  const set=(id,v)=>{const e=document.getElementById(id); if(e)e.value=v||'';};
+  set('cmd-main',c.name); set('cmd-title',c.title);
+  // The building's own number is better than an empty box.
+  set('cmd-phone',c.phone||(r.company&&r.company.phone)||''); set('cmd-email',c.email);
+  showToast('Filled in from HubSpot. Check it, then press Save.');
+}
+// Typing or choosing a HubSpot name in a level's "Who to call" fills that
+// row's phone and notes, but only where they are still empty.
+function _cmWhoPicked(inp){
+  const r=_cmContacts[_cmNorm(_cmDirSel)]; if(!r||!r.contacts)return;
+  const v=String(inp.value||'').trim().toLowerCase(); if(!v)return;
+  const c=r.contacts.find(x=>x.name.toLowerCase()===v); if(!c)return;
+  const row=inp.closest('.cmd-level'); if(!row)return;
+  const ph=row.querySelector('[data-f=phone]'), nt=row.querySelector('[data-f=notes]');
+  if(ph&&!ph.value.trim())ph.value=c.phone||'';
+  if(nt&&!nt.value.trim())nt.value=[c.title,c.email].filter(Boolean).join(' · ');
 }
 function _levelRow(l,i){return `<div class="cmd-level" style="display:grid;grid-template-columns:1.1fr 1.2fr .9fr 1.4fr auto;gap:6px;margin-bottom:6px;align-items:center;">
   <input class="fc" placeholder="Level (e.g. Memory Care)" value="${escHtml(l.name||'')}" data-f="name">
-  <input class="fc" placeholder="Who to call" value="${escHtml(l.who||'')}" data-f="who">
+  <input class="fc" placeholder="Who to call" value="${escHtml(l.who||'')}" data-f="who" list="cmd-hs-list" onchange="_cmWhoPicked(this)">
   <input class="fc" placeholder="Phone / ext" value="${escHtml(l.phone||'')}" data-f="phone">
   <input class="fc" placeholder="Notes" value="${escHtml(l.notes||'')}" data-f="notes">
   <button class="btn btn-sm btn-o" onclick="this.parentElement.remove()" title="Remove">✕</button></div>`;}
@@ -7132,12 +7211,16 @@ function saveCommunity(){
   if(!_cmDirSel)return;
   const levels=[...document.querySelectorAll('#cmd-levels .cmd-level')].map(r=>{const o={};r.querySelectorAll('input').forEach(i=>o[i.dataset.f]=i.value.trim());return o;}).filter(l=>l.name||l.who||l.phone);
   DATA.shared=DATA.shared||{};DATA.shared.communities=DATA.shared.communities||{};
-  const _prevEmail=(DATA.shared.communities[_cmDirSel]||{}).email;
+  const _prev=DATA.shared.communities[_cmDirSel]||{};
+  const _val=id=>{const e=document.getElementById(id); return e?e.value.trim():'';};
   const _cad={weeklyEmail:!!document.getElementById('cmd-cad-weeklyEmail')?.checked,
     monthlyVisit:!!document.getElementById('cmd-cad-monthlyVisit')?.checked,
     weeklyMeeting:!!document.getElementById('cmd-cad-weeklyMeeting')?.checked,
     visitList:(document.getElementById('cmd-cad-visitList')?.value||'').trim()};
-  DATA.shared.communities[_cmDirSel]={email:_prevEmail,cadence:_cad,mainContact:document.getElementById('cmd-main').value.trim(),mainPhone:document.getElementById('cmd-phone').value.trim(),levels,notes:document.getElementById('cmd-notes').value.trim(),updatedAt:new Date().toISOString(),updatedBy:P?P.name:''};
+  // Start from what is already there: this form does not show every field
+  // (the Friday email settings live on the same record), and a save must not
+  // drop the ones it cannot see.
+  DATA.shared.communities[_cmDirSel]=Object.assign({},_prev,{cadence:_cad,mainContact:_val('cmd-main'),mainTitle:_val('cmd-title'),mainPhone:_val('cmd-phone'),mainEmail:_val('cmd-email'),levels,notes:_val('cmd-notes'),updatedAt:new Date().toISOString(),updatedBy:P?P.name:''});
   queueSave();renderEmailCommList();renderCommunityDetail();showToast('Community directory saved — shared with the whole team.');
 }
 
