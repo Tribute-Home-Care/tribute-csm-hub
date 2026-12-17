@@ -87,5 +87,28 @@ function world(extra) {
     assert(h.includes('Dana Whitlow') && h.includes('Resident Care Director') && h.includes('410-555-0111 · dw@maple.example'));
     assert(/not picked yet/.test(f(undefined)));
   });
+  await ok('contacts sit above the Friday draft, so the draft loading cannot push them away', async () => {
+    const i = src.indexOf('id="cm-dir-wrap"'), j = src.indexOf('<div id="ec-detail">');
+    assert(i > 0 && j > i);
+  });
+  await ok('a redraw does not wipe a half-filled contact form, but a save or another community does', async () => {
+    const code = cut('let _cmDirDirty=null;', '/* CONTACTS FROM HUBSPOT');
+    const el = { innerHTML: '' }; let draws = 0;
+    const env = { document: { getElementById: id => id === 'cm-dir-detail' ? el : null }, DATA: { shared: { communities: {} } }, PROFILES: [],
+      get: () => [], escHtml, _levelRow: () => '', _cmDrawHsPicker() { draws++; }, _cmNorm, _cmContacts: { maplecourtplace: {} },
+      loadCommunityContacts: async () => ({}), _cmDirSel: 'Maple Court Place' };
+    const api = new Function(...Object.keys(env), code + '\nreturn {draw:renderCommunityDetail,dirty:v=>{_cmDirDirty=v;},isDirty:()=>_cmDirDirty};')(...Object.values(env));
+    api.draw(); assert.strictEqual(draws, 1);
+    api.draw(); assert.strictEqual(draws, 2);            // nothing typed: redraws freely
+    api.dirty('Maple Court Place'); el.innerHTML = 'TYPED';
+    api.draw(); assert.strictEqual(el.innerHTML, 'TYPED'); assert.strictEqual(draws, 2);
+    api.draw(true); assert.notStrictEqual(el.innerHTML, 'TYPED'); assert.strictEqual(api.isDirty(), null);
+  });
+  await ok('typing, picking, adding or removing a level all count as unsaved', async () => {
+    assert(/id="cm-dir-detail"[^>]*oninput="_cmDirDirty=_cmDirSel"[^>]*onchange="_cmDirDirty=_cmDirSel"/.test(src));
+    assert(/_cmDirDirty=_cmDirSel;\s*showToast\('Filled in from HubSpot/.test(src));
+    assert(src.includes('this.parentElement.remove();_cmDirDirty=_cmDirSel') && /insertAdjacentHTML\('beforeend',_levelRow\(\{\},0\)\);_cmDirDirty=_cmDirSel;/.test(src));
+    assert(src.includes("renderCommunityDetail(true);showToast('Community directory saved"));
+  });
   console.log(n + ' passed');
 })().catch(e => { console.error(e); process.exit(1); });

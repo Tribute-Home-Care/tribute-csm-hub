@@ -30,7 +30,7 @@
   })();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
-<script src="./entra-auth.js?v=2026-12-17T10:24"></script>
+<script src="./entra-auth.js?v=2026-12-17T13:31"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23FF5A1F'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -990,11 +990,15 @@ mark{background:#F8EEDB;color:inherit;border-radius:2px;padding:0 1px;}
       <div id="ec-status" style="font-size:11px;color:#8C857B;margin-top:8px;"></div>
     </div>
     <div>
-      <div id="ec-detail"><div class="card"><p style="font-size:12.5px;color:#8C857B;">Pick a community on the left — the draft loads automatically.</p></div></div>
-      <details class="card" id="cm-dir-wrap" style="margin-top:12px;display:none;">
+      <!-- Contacts sit ABOVE the Friday draft (Julia, 17 Dec 2026): the draft
+           loads a moment after you pick a community and is a page long, so
+           when contacts were underneath it they were pushed out of sight
+           before anyone could use them. -->
+      <details class="card" id="cm-dir-wrap" style="margin-bottom:12px;display:none;">
         <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#1C1A17;">Who to call — contacts by level of care, cadence and notes</summary>
-        <div id="cm-dir-detail" style="margin-top:12px;"></div>
+        <div id="cm-dir-detail" style="margin-top:12px;" oninput="_cmDirDirty=_cmDirSel" onchange="_cmDirDirty=_cmDirSel"></div>
       </details>
+      <div id="ec-detail"><div class="card"><p style="font-size:12.5px;color:#8C857B;">Pick a community on the left — the draft loads automatically.</p></div></div>
     </div>
   </div>
 </div>
@@ -2096,7 +2100,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-17T10:24';
+const HUB_BUILD='2026-12-17T13:31';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
@@ -7105,8 +7109,15 @@ function selectCommunity(name){
   if(nv&&!document.getElementById('page-emailcomm').classList.contains('active'))showPage('emailcomm',nv);
   selectEmailComm(name);
 }
-function renderCommunityDetail(){
+// Set once someone has typed or picked something in the contact form for the
+// community that is open. The page redraws itself whenever the Hub syncs or
+// saves, and a redraw used to rebuild this form from the saved record, which
+// threw away whatever was half filled in.
+let _cmDirDirty=null;
+function renderCommunityDetail(force){
   const el=document.getElementById('cm-dir-detail');if(!el||!_cmDirSel)return;
+  if(!force&&_cmDirDirty===_cmDirSel&&el.innerHTML)return;
+  _cmDirDirty=null;
   const d=((DATA.shared&&DATA.shared.communities)||{})[_cmDirSel]||{levels:[]};
   const levels=(d.levels&&d.levels.length)?d.levels:[{name:'',who:'',phone:'',notes:''}];
   const clientsHere=[];PROFILES.forEach(p=>get('clients',p.id).forEach(c=>{if((c.loc||'').trim()===_cmDirSel)clientsHere.push(c.name+' ('+p.name.split(' ')[0]+')');}));
@@ -7187,6 +7198,7 @@ function _cmPickMain(i){
   set('cmd-main',c.name); set('cmd-title',c.title);
   // The building's own number is better than an empty box.
   set('cmd-phone',c.phone||(r.company&&r.company.phone)||''); set('cmd-email',c.email);
+  _cmDirDirty=_cmDirSel;
   showToast('Filled in from HubSpot. Check it, then press Save.');
 }
 // Typing or choosing a HubSpot name in a level's "Who to call" fills that
@@ -7205,8 +7217,8 @@ function _levelRow(l,i){return `<div class="cmd-level" style="display:grid;grid-
   <input class="fc" placeholder="Who to call" value="${escHtml(l.who||'')}" data-f="who" list="cmd-hs-list" onchange="_cmWhoPicked(this)">
   <input class="fc" placeholder="Phone / ext" value="${escHtml(l.phone||'')}" data-f="phone">
   <input class="fc" placeholder="Notes" value="${escHtml(l.notes||'')}" data-f="notes">
-  <button class="btn btn-sm btn-o" onclick="this.parentElement.remove()" title="Remove">✕</button></div>`;}
-function addLevelRow(){document.getElementById('cmd-levels').insertAdjacentHTML('beforeend',_levelRow({},0));}
+  <button class="btn btn-sm btn-o" onclick="this.parentElement.remove();_cmDirDirty=_cmDirSel" title="Remove">✕</button></div>`;}
+function addLevelRow(){document.getElementById('cmd-levels').insertAdjacentHTML('beforeend',_levelRow({},0));_cmDirDirty=_cmDirSel;}
 function saveCommunity(){
   if(!_cmDirSel)return;
   const levels=[...document.querySelectorAll('#cmd-levels .cmd-level')].map(r=>{const o={};r.querySelectorAll('input').forEach(i=>o[i.dataset.f]=i.value.trim());return o;}).filter(l=>l.name||l.who||l.phone);
@@ -7221,7 +7233,7 @@ function saveCommunity(){
   // (the Friday email settings live on the same record), and a save must not
   // drop the ones it cannot see.
   DATA.shared.communities[_cmDirSel]=Object.assign({},_prev,{cadence:_cad,mainContact:_val('cmd-main'),mainTitle:_val('cmd-title'),mainPhone:_val('cmd-phone'),mainEmail:_val('cmd-email'),levels,notes:_val('cmd-notes'),updatedAt:new Date().toISOString(),updatedBy:P?P.name:''});
-  queueSave();renderEmailCommList();renderCommunityDetail();showToast('Community directory saved — shared with the whole team.');
+  queueSave();renderEmailCommList();renderCommunityDetail(true);showToast('Community directory saved — shared with the whole team.');
 }
 
 // ═══════════════════════ EMAIL COMMUNITY ═══════════════════════
@@ -7309,8 +7321,14 @@ function selectEmailComm(n){
   renderEmailCommList();renderEmailCommDetail();ecLoadDraft(false);
   // The directory used to be a different list on a different page, so picking
   // a community in one told the other nothing. One pick now fills both.
-  const w=document.getElementById('cm-dir-wrap');if(w)w.style.display='';
-  renderCommunityDetail();
+  const w=document.getElementById('cm-dir-wrap');
+  if(w){ w.style.display='';
+    // Open it when there is nothing in it yet, so the HubSpot list is the
+    // first thing on the page for a community that still needs contacts.
+    const d0=((DATA.shared&&DATA.shared.communities)||{})[n]||{};
+    if(!d0.mainContact&&!(d0.levels&&d0.levels.length)) w.open=true; }
+  // A different community is a different form: never carry edits across.
+  renderCommunityDetail(true);
 }
 function _ecSettingsHtml(){
   const d=((DATA.shared&&DATA.shared.communities)||{})[_ecSel]||{};const e=d.email||{};
