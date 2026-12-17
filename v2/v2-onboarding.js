@@ -409,8 +409,14 @@ function renderObBoard(){
   const n={}; OB_BOARD_TABS.forEach(t=>n[t[0]]=0);
   all.forEach(r=>{ if(n[r.tab]!==undefined)n[r.tab]++; });
   const tabs=document.getElementById('s60-tabs');
+  /* A GAP BETWEEN THE WORD AND ITS COUNT (Courtney, 15 Dec; 17 Dec 2026):
+     "can you put a few spaces between the number and words in the headers
+     onboarding, success in 30, offboarding, etc.?" The space typed before
+     the count never showed: a tab is a flex box, and a flex box drops the
+     white space between its children, so the tab read "Onboarding5". A
+     margin is not white space, so it survives. */
   if(tabs)tabs.innerHTML=OB_BOARD_TABS.map(t=>
-    `<div class="tab${_obTab===t[0]?' active':''}" onclick="setObTab('${t[0]}')">${escHtml(t[1])}${n[t[0]]?` <span style="opacity:.6;">${n[t[0]]}</span>`:''}</div>`).join('');
+    `<div class="tab${_obTab===t[0]?' active':''}" onclick="setObTab('${t[0]}')">${escHtml(t[1])}${n[t[0]]?` <span class="s60-tab-n" style="opacity:.6;margin-left:8px;">${n[t[0]]}</span>`:''}</div>`).join('');
   /* The old "Select a client to view their onboarding tracker" empty state
      sits below this board and is now wrong: you do not have to select
      anybody, the list IS the page. It only still means something when there

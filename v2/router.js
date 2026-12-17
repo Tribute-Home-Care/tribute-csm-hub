@@ -235,9 +235,13 @@
       const orig = window.showPage;
       const wrapped = function (p, el) {
         const r = orig.apply(this, arguments);
-        // Going BACK to the Clients page keeps whichever client is selected,
-        // so the address matches the screen. Every other page has no client,
-        // so those are cleared.
+        // The Clients page reads its client from the screen, so the address
+        // matches it. Since 17 Dec 2026 that is no client at all on arrival:
+        // Courtney asked for Clients to reopen on the list every time, and
+        // the redesign layer clears the open client before the page draws
+        // (landOnClientList in redesign.js). Whoever opens one particular
+        // client selects it afterwards, and that pushes its own route.
+        // Every other page has no client, so those are cleared.
         if (!R.suspend) {
           push(p === 'clients' ? { page: p, layer: null }
             : { page: p, client: null, section: null, layer: null });

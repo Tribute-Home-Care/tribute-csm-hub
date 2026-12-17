@@ -84,8 +84,12 @@ for (const [label, p] of FILES) {
     ok(label + ': the "' + id + '" filter still exists',
        new RegExp("_view === '" + id + "'").test(SRC));
   }
-  ok(label + ': the landing view is still the one that needs action',
-     /let _view = 'attention';/.test(SRC));
+  /* CHANGED 17 Dec 2026. This pinned Needs action as the landing tab, which
+     was the 17 Nov decision. Courtney, 15 Dec: "This always goes to Needs
+     action first - should go to all clients every time they reopen this
+     page." So the landing tab is All clients, and it must not drift back. */
+  ok(label + ': the landing view is All clients',
+     /let _view = 'all';/.test(SRC) && !/_view = 'attention';/.test(SRC));
 }
 
 ok('the shipped copy and the build source agree',

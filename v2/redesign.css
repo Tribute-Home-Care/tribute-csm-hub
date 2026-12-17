@@ -4056,3 +4056,43 @@ input.ob-cb:disabled { opacity: .5; cursor: not-allowed; }
 .rd-team-h { margin: 12px 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em;
   text-transform: uppercase; color: var(--ink-3, #8C857B); }
 .rd-team-once .rd-team-n { font-weight: 400; color: var(--ink-2, #5C554C); }
+
+/* ── 17 Dec 2026: Courtney's 15 and 16 Dec feedback ───────────────────── */
+/* Quick care facts open where they are. "Quick care facts get cut off and
+   you cannot click to open it." Two lines each until one is pressed, or Show
+   all is; then every fact shows its full text. The clamp above is untouched
+   and this only lifts it. */
+.rd-snap-t[data-snap] { cursor: pointer; }
+.rd-snap-t[data-snap]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.rd-snap-open .rd-snap-t {
+  display: block; -webkit-line-clamp: unset; overflow: visible;
+  white-space: pre-line; overflow-wrap: anywhere;
+}
+.rd-ws-block .rd-snap-more { margin-right: 14px; }
+
+/* Client schedule, a week at a time, the way Viv lays it out: "Week of
+   Dec 20" over that week's days, Sunday to Saturday. */
+.rd-sch-wk { margin-top: 22px; }
+.rd-sch-wk + .rd-sch-wk { margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--line-2); }
+.rd-sch-wk-h {
+  display: flex; align-items: baseline; gap: 10px; margin: 0;
+  font-size: 16px; font-weight: 600; color: var(--head);
+}
+.rd-sch-wk-h span { font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+.rd-sch-wk > .rd-ws-block { margin-top: 16px; }
+
+/* Home: Following up starts right under Today's list. "There is a big gap
+   here between following up and her case list above." It used to begin
+   below whichever column was taller, so a full rail beside a short list left
+   the rail's whole height empty above it. redesign.js moves the panel into
+   this grid (placeFollowUps); here it takes the left column's second row and
+   the rail runs down beside both. The second row is the flexible one, so the
+   first is only ever as tall as the list. One column below 1200px, where it
+   falls after the rail as it always has. */
+#rd-home-cols > #rd-s-fup { margin-top: 0; min-width: 0; }
+@media (min-width: 1200px) {
+  #rd-home-cols { grid-template-rows: auto 1fr; }
+  #rd-home-cols > .rd-hl { grid-column: 1; grid-row: 1; }
+  #rd-home-cols > .rd-hr { grid-column: 2; grid-row: 1 / span 2; }
+  #rd-home-cols > #rd-s-fup { grid-column: 1; grid-row: 2; }
+}

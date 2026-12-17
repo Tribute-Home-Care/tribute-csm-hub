@@ -30,7 +30,7 @@
   })();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
-<script src="./entra-auth.js?v=2026-12-17T16:33"></script>
+<script src="./entra-auth.js?v=2026-12-17T17:05"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23FF5A1F'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2103,7 +2103,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-17T16:33';
+const HUB_BUILD='2026-12-17T17:05';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
@@ -3182,6 +3182,11 @@ function renderLtcPreview(){
   const acts=(_ltcData?.rows||[]).find(x=>x.id===j.id);
   const state=acts?.submission?.state||'not_started';
 
+  // DOWNLOAD IS OFFERED ON EVERY ROUTE (Andrew, 17 Dec 2026). It was the
+  // portal's button only, so a packet going by fax or email could be sent
+  // from here but never taken out of here, and somebody faxing by hand had no
+  // way to get the documents. The send buttons for a fax or email carrier are
+  // unchanged and sit beside it.
   document.getElementById('ltc-pk-body').innerHTML=`
     ${warn}
     <div style="display:flex;gap:5px;margin-bottom:12px;">
@@ -3225,16 +3230,15 @@ function renderLtcPreview(){
     <div style="display:flex;gap:6px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft);flex-wrap:wrap;align-items:center;">
       ${state==='not_started'?`<button class="btn btn-sm btn-p" onclick="ltcApproveFromPreview()">I have reviewed this — approve</button>`:
         `<span style="font-size:12px;color:#8C857B;">Already ${escHtml(state)}.</span>`}
-      ${j.route==='portal'
-        ? `<button class="btn btn-sm btn-o" onclick="ltcDownloadAll(this)">⬇ Download all documents</button>`
-        : `<button class="btn btn-sm btn-o" onclick="ltcSend(this,'test')">✉️ Send test to me</button>
+      ${j.route==='portal'?'':`<button class="btn btn-sm btn-o" onclick="ltcSend(this,'test')">✉️ Send test to me</button>
            <button class="btn btn-sm btn-o" onclick="ltcSend(this,'live')" style="border-color:#E4C9C5;color:#B4453C;">Send to ${escHtml(j.insurer||'carrier')}</button>`}
+      <button class="btn btn-sm btn-o" onclick="ltcDownloadAll(this)">⬇ Download all documents</button>
       <button class="btn btn-sm btn-o" onclick="closeM('m-ltc-pk')" style="margin-left:auto;">Close</button>
     </div>
     <div style="font-size:11px;color:#8C857B;margin-top:8px;">
       ${j.route==='portal'
         ? 'John Hancock has no provider API. Download these, upload them to the portal, then record the confirmation number on the row.'
-        : 'A test sends the real documents to your own inbox. Sending to the carrier is off until that carrier is switched on.'}
+        : 'A test sends the real documents to your own inbox. Sending to the carrier is off until that carrier is switched on. Download all documents gives you the same packet to fax or send by hand.'}
     </div>`;
 }
 
@@ -3281,6 +3285,11 @@ async function ltcSend(btn,mode){
 }
 
 // John Hancock: fetch every document so they can be uploaded in one pass.
+// Any route since 17 Dec 2026, so a packet can also be faxed or sent by hand.
+// Nothing in the gathering depends on the route. The one thing that did was
+// the "Open the portal" link added at the end, which pointed at the
+// destination: a web address for a portal, a fax number or an email address
+// for everything else. That link is now drawn for a portal only.
 async function ltcDownloadAll(btn){
   if(!_ltcPk)return;
   const label=btn.textContent;
@@ -3312,8 +3321,10 @@ async function ltcDownloadAll(btn){
     btn.outerHTML=links.map(l=>'<a class="btn btn-sm btn-p" href="'+l.href.replace(/"/g,'&quot;')
       +'" target="_blank" rel="noopener" style="text-decoration:none;white-space:nowrap;margin-right:5px;">'
       +escHtml(l.name.split('(')[0].trim())+' \u2197</a>').join('')
-      +'<a class="btn btn-sm btn-o" href="'+escHtml(_ltcPk.destination)+'" target="_blank" rel="noopener" '
-      +'style="text-decoration:none;">Open the portal \u2197</a>';
+      +(_ltcPk.route==='portal'
+        ? '<a class="btn btn-sm btn-o" href="'+escHtml(_ltcPk.destination)+'" target="_blank" rel="noopener" '
+          +'style="text-decoration:none;">Open the portal \u2197</a>'
+        : '');
     showToast(links.length+' documents ready');
   }catch(e){
     btn.textContent=label; btn.disabled=false;

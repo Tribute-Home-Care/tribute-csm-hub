@@ -82,7 +82,8 @@ ok('there is one reset for the layer’s own view state',
 const reset = SRC.slice(SRC.indexOf('function resetViewState()'), SRC.indexOf('function profileGuard()'));
 ok('...clearing which client is open', /_selected = null; _section = 'overview'; _showAdmin = false;/.test(reset));
 ok('...and the tab, the sort and every per-page filter',
-   /_view = 'attention';/.test(reset) && /_sortKey = ''/.test(reset) &&
+   /* 'all' since 17 Dec 2026: Clients lands on All clients (Courtney, 15 Dec). */
+   /_view = 'all';/.test(reset) && /_sortKey = ''/.test(reset) &&
    /_todayFilter = ''/.test(reset) && /_mdView = 'mine'/.test(reset) &&
    /_teamPanel = ''/.test(reset) && /_s30Who = 'all'/.test(reset) &&
    /_actFilter = 'all'/.test(reset));

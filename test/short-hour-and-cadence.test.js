@@ -49,15 +49,20 @@ ok('...named bare behind typeof, because a top-level const is not on window',
    /typeof PULSE_MKT_STATE !== 'undefined'/.test(SRC) &&
    /typeof PULSE_HUB_STATE !== 'undefined'/.test(SRC));
 
+/* WORDING CHANGED 17 Dec 2026, rule untouched. Courtney, 15 Dec: "Some say
+   visit overdue 60 days and some say quarterly visit?" Both rows now say
+   "Visit overdue by N days (due every 90)", and the short-hour one keeps its
+   tag. Tone and rank are pinned exactly as before. */
 ok('a short-hour miss is amber, and says why',
-   /tone: 'warn', rank: 5,[\s\S]{0,140}Quarterly visit overdue/.test(SRC));
+   /tone: 'warn', rank: 5,[\s\S]{0,140}'Visit overdue by ' \+ plural\(by, 'day'\) \+ every \+ ' \\u00b7 short-hour'/.test(SRC) &&
+   !/Quarterly visit overdue '/.test(SRC));
 /* Rank 4 and 5 are read elsewhere as the watch band (onWatch, and the Home
    buckets). A brand new rank would have fallen through to 'week' and read
    as something DUE rather than something missed. */
 ok('...on the existing watch rank rather than a new one',
    /rank: 5,/.test(SRC) && !/rank: 9/.test(SRC));
 ok('...while a real overdue visit stays red',
-   /return \{ tone: 'bad', kind: 'visit', text: 'Visit overdue ' \+ plural\(by, 'day'\), rank: 2 \};/.test(SRC));
+   /return \{ tone: 'bad', kind: 'visit', text: 'Visit overdue by ' \+ plural\(by, 'day'\) \+ every, rank: 2 \};/.test(SRC));
 /* 37 of the 74 clients with no visit on record are short-hour. Softening
    those would hide the backfill that has to happen before Maryland can
    read anything at all. */

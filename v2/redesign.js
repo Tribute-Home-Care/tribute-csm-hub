@@ -522,13 +522,21 @@
     ['hold', 'On hold']
   ];
   const CM_SEARCH_PLACEHOLDER = 'Search a client, a family contact, a caregiver, a care manager\u2026';
-  let _view = 'attention';
+  /* CLIENTS OPENS ON ALL CLIENTS, EVERY TIME (Courtney, 15 Dec; changed
+     17 Dec 2026): "This always goes to Needs action first - should go to all
+     clients every time they reopen this page." The note above said this was
+     easy to flip if she wanted the first tab to lead, and she does. The
+     other half, going back to All each time the page is reopened, is
+     landOnClientList() further down. */
+  let _view = 'all';
   /* Urgency is the default sort and stays it; a column the reader picked beats
      a ranking they cannot see, so these hold what they picked. */
   let _sortKey = '', _sortDir = 'asc';
   let _selected = null;
   let _section = 'overview';
   let _showAdmin = false;
+  // Whether Quick care facts is opened out to its full text. See wsSnapshot.
+  let _snapOpen = false;
 
   /* EVERYTHING KNOWN ABOUT A CLIENT THAT A CSM MIGHT TYPE. Built in one
      place so the list and the search palette cannot disagree about what is
@@ -825,6 +833,35 @@
   function isVisitDue(c) {
     const e = exceptionFor(c);
     return !!(e && e.kind === 'visit' && (e.rank === 1 || e.rank === 2 || e.rank === 5));
+  }
+  /* ── A VISIT THAT IS DUE STAYS OFF HOME'S LIST UNTIL IT IS TWO WEEKS LATE ──
+     Courtney, 15 Dec (17 Dec 2026): "I think we should take visits needed
+     out of today's list UNLESS they are overdue by >2 weeks."
+
+     This follows the 10 Dec change above rather than undoing it. That one
+     moved a visit that is due out of Need action today and under Due this
+     week. This one says the list you see when you open Home does not need
+     to carry it either, until it is more than fourteen days past its due
+     date.
+
+     WHAT IT DOES NOT TOUCH. isVisitDue, needsAction and dueThisWeek are
+     unchanged, so the Clients tabs, the Due this week tile and its number
+     are exactly what they were. The rows are not deleted: press the Due
+     this week tile and every one of them is listed, so the number on the
+     tile is still the number of rows you get. Only the unfiltered list on
+     Home leaves them out.
+
+     "No visit on record" has no due date to be late against, because there
+     is no last visit to count from, so it has no days-overdue figure and is
+     treated as not yet two weeks late. It stays under Due this week. */
+  const VISIT_LATE_DAYS = 14;
+  function visitDaysOverdue(c) {
+    if (!c || visitSt(c) !== 'overdue') return null;
+    return daysSince(c.lastVisit) - effCad(c);
+  }
+  function visitLongOverdue(c) {
+    const d = visitDaysOverdue(c);
+    return d !== null && d > VISIT_LATE_DAYS;
   }
   function needsAction(c) {
     if (pulseLevel(c) === 'red') return true;
@@ -1236,6 +1273,7 @@
       try { _attnKey = ''; renderAttention(); } catch (e) {}
       try { renderTrackerList(); } catch (e) {}
       try { if (window.TributeFollowUps) TributeFollowUps.paint(); } catch (e) {}
+      try { placeFollowUps(); } catch (e) {}
     } catch (e) {}
   }
   const ROW_ACK_LABEL = { aware_working: 'Working on it', aware_1to1: 'Raising in the 1:1',
@@ -1281,11 +1319,27 @@
          read as "notable, not urgent". A brand new rank would have fallen
          through to the 'week' bucket and read as something DUE rather than
          something missed, which is a different and wrong claim. */
+      /* ONE WORDING FOR ONE SITUATION (Courtney, 15 Dec; 17 Dec 2026): "How
+         is it differentiating when a visit is needed? Some say visit overdue
+         60 days and some say quarterly visit?"
+
+         Both rows are the same fact: the last visit is further back than
+         the client's cadence allows, and the number is how many days past
+         the due date. They read as two different rules because the amber
+         one said "Quarterly visit overdue 60 days" and the red one said
+         "Visit overdue 60 days", and neither said what the cadence was.
+
+         So both now say the same thing and carry the cadence they were
+         measured against: "Visit overdue by 60 days (due every 90)". The
+         short-hour row keeps its tag, which is the only real difference
+         and the reason it is amber. NO RULE CHANGES HERE: same tone, same
+         rank, same count, only the words. */
+      const every = ' (due every ' + effCad(c) + ')';
       if (shortHourQuarterly(c)) {
         return { tone: 'warn', rank: 5, kind: 'visit',
-                 text: 'Quarterly visit overdue ' + plural(by, 'day') + ' \u00b7 short-hour' };
+                 text: 'Visit overdue by ' + plural(by, 'day') + every + ' \u00b7 short-hour' };
       }
-      return { tone: 'bad', kind: 'visit', text: 'Visit overdue ' + plural(by, 'day'), rank: 2 };
+      return { tone: 'bad', kind: 'visit', text: 'Visit overdue by ' + plural(by, 'day') + every, rank: 2 };
     }
     if (ts === 'overdue') return { tone: 'bad', kind: 'touchpoint', text: 'Touchpoint overdue ' + plural(daysSince(lastOf('touchpoints', c.id)) - ((A().tpCadence || {})[c.tier] || 30), 'day'), rank: 3 };
     if (ts === 'never') return { tone: 'warn', kind: 'touchpoint', text: 'No touchpoint on record', rank: 4 };
@@ -2278,6 +2332,7 @@
     _selected = cid;
     _section = 'overview';
     _showAdmin = false;
+    _snapOpen = false;                 // the next client's care facts start closed
     ensureCompat(cid);
     // Keep the application's own open/closed state in step, so anything that
     // reads it (and setPulseAck's re-render target) behaves as before.
@@ -5048,12 +5103,50 @@
        Each one is clamped to two lines rather than cut, so nothing is lost and
        nothing is rewritten: the full text is one click away on the Care Plan
        tab, which she asked to keep exactly as it is. */
+    /* AND THEY OPEN WHERE THEY ARE (Courtney, 15 Dec; 17 Dec 2026): "Quick
+       care facts get cut off and you cannot click to open it." The clamp was
+       right and the way out of it was a different tab, which is not where
+       she clicked. Now pressing a fact, or Show all under them, opens every
+       fact to its full text in place, and Show less puts the two lines back.
+       It is remembered while this client is open, because the workspace
+       redraws whenever a read lands and would otherwise close it again. */
     return block('Quick care facts',
+      '<div class="rd-snaps' + (_snapOpen ? ' rd-snap-open' : '') + '">' +
       show.map(function (s) {
         return '<div class="rd-snap"><span class="rd-snap-k">' + esc(s.title) + '</span>' +
-          '<p class="rd-snap-t">' + esc(s.items.slice(0, 2).map(function (i) { return i.a; }).join(' · ')) + '</p></div>';
-      }).join('') +
+          '<p class="rd-snap-t" data-snap="1" role="button" tabindex="0" aria-expanded="' + _snapOpen +
+          '" title="' + (_snapOpen ? 'Show less' : 'Show all of this') + '">' +
+          esc(s.items.slice(0, 2).map(function (i) { return i.a; }).join(' · ')) + '</p></div>';
+      }).join('') + '</div>' +
+      '<button type="button" class="rd-link rd-snap-more" data-snap="1" aria-expanded="' + _snapOpen + '">' +
+      (_snapOpen ? 'Show less' : 'Show all') + '</button> ' +
       '<button type="button" class="rd-link" data-go="careplan">Full care plan →</button>');
+  }
+  /* One listener on the document, the way the schedule range is wired, so a
+     redraw of the workspace cannot leave a fact without its click. */
+  function installSnapToggle() {
+    if (document.documentElement.dataset.rdSnap) return;
+    document.documentElement.dataset.rdSnap = '1';
+    const flip = function (ev) {
+      const b = ev.target && ev.target.closest && ev.target.closest('[data-snap]');
+      if (!b) return;
+      if (ev.type === 'keydown') {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        if (b.tagName === 'BUTTON') return;          // a button clicks itself
+        ev.preventDefault();
+      }
+      // Dragging across a fact to copy it is not a press.
+      if (ev.type === 'click' && b.tagName !== 'BUTTON') {
+        try {
+          const sel = window.getSelection && window.getSelection();
+          if (sel && !sel.isCollapsed && b.contains(sel.anchorNode)) return;
+        } catch (e) {}
+      }
+      _snapOpen = !_snapOpen;
+      try { renderWorkspace(); } catch (e) {}
+    };
+    document.addEventListener('click', flip);
+    document.addEventListener('keydown', flip);
   }
 
   // Blocks contributed by another prototype layer, so a capability can live
@@ -5258,6 +5351,31 @@
     });
   }
 
+  /* THE WEEK A DAY BELONGS TO, Sunday to Saturday, which is how Viv lays its
+     schedule out. Courtney, 16 Dec (17 Dec 2026): "Can we make this look more
+     similar to Viv? Maybe clump them by week the way Viv has it?"
+
+     Worked on the date string at noon, like dayLabel and fmtShort, so the
+     answer cannot slip a day with the reader's time zone. */
+  function weekStart(iso) {
+    const d = new Date(String(iso).slice(0, 10) + 'T12:00:00');
+    if (isNaN(d.getTime())) return '';
+    d.setDate(d.getDate() - d.getDay());
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function weekLabel(sunday) { return 'Week of ' + fmtShort(sunday); }
+  /* Days in order, each under its week. [{ week, label, days: [iso…] }] */
+  function byWeek(days) {
+    const out = [];
+    days.slice().sort().forEach(function (d) {
+      const w = weekStart(d);
+      let g = out[out.length - 1];
+      if (!g || g.week !== w) { g = { week: w, label: weekLabel(w), days: [] }; out.push(g); }
+      g.days.push(d);
+    });
+    return out;
+  }
+
   function wsSchedule(c, snap) {
     const miss = unread(snap, 'the schedule');
     if (miss) return schRangeBar(c) + block('', miss);
@@ -5273,9 +5391,16 @@
     } else {
       const byDay = {};
       upcoming.forEach(function (v) { (byDay[v.date] = byDay[v.date] || []).push(v); });
-      out += Object.keys(byDay).sort().map(function (d) {
-        return '<section class="rd-ws-block"><h4>' + esc(dayLabel(d)) + '</h4>' +
-          visitList(byDay[d]) + '</section>';
+      /* A heading per week, the days under it as before. The switch above
+         still decides how many weeks there are to show. */
+      out += byWeek(Object.keys(byDay)).map(function (w) {
+        const n = w.days.reduce(function (t, d) { return t + byDay[d].length; }, 0);
+        return '<div class="rd-sch-wk"><h3 class="rd-sch-wk-h">' + esc(w.label) +
+          '<span>' + esc(plural(n, 'visit')) + '</span></h3>' +
+          w.days.map(function (d) {
+            return '<section class="rd-ws-block"><h4>' + esc(dayLabel(d)) + '</h4>' +
+              visitList(byDay[d]) + '</section>';
+          }).join('') + '</div>';
       }).join('');
     }
     if (sch.tzLabel) out += '<p class="rd-ws-quiet">Times are ' + esc(sch.tzLabel) + ', the client’s own.</p>';
@@ -7105,10 +7230,27 @@
          overdue touchpoint leads an overdue visit, because the visit now
          belongs under Due this week and the touchpoint is today's work. */
       const _exA = exceptionFor(c, true);
-      const ex = [(_exA && _exA.tone === 'bad') ? _exA : null, exceptionFor(c)]
+      let ex = [(_exA && _exA.tone === 'bad') ? _exA : null, exceptionFor(c)]
         .filter(function (x) { return x && !rowAckFor(c, x.kind); })[0] || null;
-      const _visitRow = !!(ex && ex.kind === 'visit');
+      let _visitRow = !!(ex && ex.kind === 'visit');
+      /* A VISIT ROW WAITS UNTIL IT IS TWO WEEKS LATE (Courtney, 15 Dec). See
+         visitLongOverdue. Two things keep that from hiding anything else:
+
+         The visit is the first thing exceptionFor returns, so a touchpoint
+         due soon or a care conversation overdue can be sitting behind it.
+         When the visit row is going quiet, that other reason is shown
+         instead and the row stays on the list as usual.
+
+         And a row with nothing else behind it is MARKED, not dropped, so it
+         is still counted by and listed under the Due this week tile. */
+      let _quiet = false;
+      if (_visitRow && !visitLongOverdue(c)) {
+        const other = exceptionFor(c, true);
+        if (other && !rowAckFor(c, other.kind)) { ex = other; _visitRow = false; }
+        else _quiet = true;
+      }
       if (ex) out.push({ rank: (ex.tone === 'bad' && !_visitRow) ? 3 : 4,
+                         visitQuiet: _quiet,
                          bucket: _visitRow ? 'week' : ex.tone === 'bad' ? 'action'
                                  : (ex.rank === 4 || ex.rank === 5) ? 'watch' : 'week',
                          cid: c.id, name: c.name, why: ex.text, tier: c.tier,
@@ -7194,6 +7336,10 @@
          second in-person visit by day fourteen. */
       const isAct = function (x) { return x.bucket === 'action' ? 0 : 1; };
       if (isAct(r) < isAct(best[k])) { const b = best[k].buckets; best[k] = r; r.buckets = b; }
+      /* A quiet visit row gives way to any other reason the client has, so
+         unfilled visits in the next 48 hours are not hidden behind a visit
+         that is merely due. See visitLongOverdue. */
+      else if (best[k].visitQuiet && !r.visitQuiet) { const b = best[k].buckets; best[k] = r; r.buckets = b; }
     });
     /* TWO URGENCY FILTERS CANNOT BOTH HOLD THE SAME CLIENT. Needs attention
        and Due soon were made to stop counting the same people on the Clients
@@ -7334,15 +7480,33 @@
        twice: once as a tile that navigated away, once as a chip that
        filtered. The tiles do the filtering now, so all that is needed here is
        a way back to everything when one of them is pressed. */
+    /* WITH NO TILE PRESSED, A VISIT THAT IS MERELY DUE IS LEFT OUT (Courtney,
+       15 Dec; 17 Dec 2026): "take visits needed out of today's list UNLESS
+       they are overdue by >2 weeks." todayRows marks those rows visitQuiet.
+       Press Due this week and they are all there, which keeps the number on
+       that tile equal to the rows under it. */
+    /* Counted only where the tile will really list them. A visit due in
+       eight to fourteen days is quiet too, and is under no tile: it was
+       never counted by Due this week, which means seven days. */
+    const quietN = rows.filter(function (r) {
+      return r.visitQuiet && (r.buckets || [r.bucket]).indexOf('week') > -1;
+    }).length;
     const shown = _todayFilter
       ? rows.filter(function (r) { return (r.buckets || [r.bucket]).indexOf(_todayFilter) > -1; })
-      : rows;
+      : rows.filter(function (r) { return !r.visitQuiet; });
+    /* Said once, under the list, with the way to them: leaving rows out
+       without saying so would read as "nobody is due a visit". */
+    const quietNote = (!_todayFilter && quietN)
+      ? '<button type="button" class="rd-td-all" data-td="week">' +
+        (quietN === 1 ? '1 visit due is' : quietN + ' visits due are') +
+        ' under Due this week</button>'
+      : '';
     const lab = (TODAY_BUCKETS.filter(function (b) { return b[0] === _todayFilter; })[0] || [])[1];
 
     /* Identical content is not rewritten. Everything the markup below depends
        on goes into the key, including the filter and the expansion, or the
        list would ignore a press. */
-    const key = _todayFilter + '|' + _todayAll + '|' + rows.length + '|' +
+    const key = _todayFilter + '|' + _todayAll + '|' + rows.length + '|' + quietN + '|' +
       shown.map(function (r) {
         return [r.cid, r.name, r.tone, r.kind, r.why, r.step, r.s30, r.tier,
                 r.owner, r.tell, r.isPulse].join('\u0001');
@@ -7443,8 +7607,12 @@
               ? '<button type="button" class="rd-td-more">Show ' + more + ' more \u2193</button>'
               : (_todayAll && more ? '<button type="button" class="rd-td-more">Show fewer \u2191</button>' : '')) +
             '<span>Sort an item and it moves to Following up</span>' +
+            quietNote +
           '</div></div>'
-        : '<p class="rd-ws-quiet">Nothing under that filter.</p>');
+        : (_todayFilter
+            ? '<p class="rd-ws-quiet">Nothing under that filter.</p>'
+            /* Every row left is a visit that is merely due. */
+            : '<p class="rd-ws-quiet">Nothing new to sort. ' + quietNote + '</p>'));
 
     $$('[data-td]', el).forEach(function (b) {
       b.addEventListener('click', function () { setTodayFilter(b.dataset.td); });
@@ -7725,9 +7893,13 @@
         });
         $$('.rd-attn-card[data-go], .rd-attn-link', el).forEach(function (c) {
           c.addEventListener('click', function () {
-            if (c.dataset.view) _view = c.dataset.view;
             const n = $('.nav-item[data-page="' + c.dataset.go + '"]');
             if (n) n.click();
+            /* AFTER the navigation now, not before (17 Dec 2026). Opening
+               Clients resets the tab to All clients, see landOnClientList,
+               so a link that names a tab has to name it once the page is
+               open or the reset would undo it. */
+            if (c.dataset.view) { _view = c.dataset.view; try { renderTrackerList(); } catch (e) {} }
           });
         });
       }
@@ -8692,11 +8864,35 @@
      and are not the fault here. They are cleared anyway: two CSMs with the
      same counts and the same client names is unlikely, not impossible, and a
      suppressed repaint is a silent failure. */
+  /* FOLLOWING UP SITS UNDER TODAY'S LIST, NOT UNDER THE RAIL (Courtney,
+     15 Dec; 17 Dec 2026): "There is a big gap here between following up and
+     her case list above. Maybe we can tighten this up a bit so the following
+     up boxes aren't so far down the page?"
+
+     The gap was the right-hand rail. Home is two columns, and Following up
+     was placed after BOTH of them, so it started below whichever was taller.
+     With a short list and a full rail (visits, to-dos, 1:1 notes) that left
+     the whole height of the rail empty under the list before Following up
+     began.
+
+     The panel is built by v2-followups.js, which puts it after #rd-s-attn.
+     This moves it to be the last thing inside the two-column grid, and the
+     stylesheet gives it the left column's second row, so it starts right
+     under the list while the rail runs down beside both. Below 1200px the
+     grid is one column and it falls after the rail, exactly where it was. */
+  function placeFollowUps() {
+    const f = document.getElementById('rd-s-fup');
+    const cols = document.getElementById('rd-home-cols');
+    if (!f || !cols || f.parentNode === cols) return;
+    cols.appendChild(f);
+  }
+
   let _stateProfile = null;
   function resetViewState() {
     // What you are looking at.
     _selected = null; _section = 'overview'; _showAdmin = false;
-    _view = 'attention';
+    // All clients is the landing tab now, here as at the declaration.
+    _view = 'all';
     _sortKey = ''; _sortDir = 'asc';
     // Per-page filters, each of which belonged to the previous person.
     _todayFilter = ''; _todayAll = false;
@@ -8753,6 +8949,7 @@
       installCaseload();
       if (window.TributeWorkflows) window.TributeWorkflows.install();
       restructureHome();
+      placeFollowUps();
       refreshTop();
       retuneStaleNote();
       mountSidebarBrand();
@@ -8797,10 +8994,33 @@
   // a class change is an `attributes` mutation, which this layer does not
   // observe. So re-opening a page that was first built while inactive fired
   // no tick and it kept its original glyphs. Hook the navigation itself.
+  /* REOPENING CLIENTS STARTS FROM THE LIST (Courtney, 15 Dec; 17 Dec 2026).
+     Two asks, one cause. "This always goes to Needs action first - should go
+     to all clients every time they reopen this page", and "When I return
+     back to this page from the home page, it keeps open the same client I
+     was just on. It should reset to client list every time."
+
+     The tab and the open client are module state, so they outlived leaving
+     the page. Every way onto Clients goes through showPage('clients'): the
+     sidebar, the phone tab bar, Back and Forward, and each "open this
+     client" path. So this runs there, BEFORE the page draws, and whoever
+     wanted one particular client or tab says so afterwards, which they all
+     already do: openClient(), the router, the search palette, the
+     Onboarding board and Following up each call select() or set the tab
+     after they navigate. Clicking a client from Home therefore still opens
+     that client.
+
+     The search box and the sort are left alone. She asked for the list and
+     the tab, and a search somebody typed is still theirs. */
+  function landOnClientList() {
+    _view = 'all';
+    if (_selected) deselectClient();
+  }
   function hookShowPage() {
     if (typeof window.showPage !== 'function' || window.showPage.__rdSwap) return;
     const orig = window.showPage;
     const wrapped = function (p) {
+      if (p === 'clients') { try { landOnClientList(); } catch (e) {} }
       const r = orig.apply(this, arguments);
       const pg = $('.page.active');
       if (pg) swapIcons(pg);
@@ -8866,6 +9086,7 @@
     hookShowPage();
     installMdWaivers();
     installSchRange();
+    installSnapToggle();
     installVivOrder();
     installReadOnlyMarks();
     installVivFreshness();
