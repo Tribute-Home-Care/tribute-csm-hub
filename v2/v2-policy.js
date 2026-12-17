@@ -112,6 +112,13 @@
     // path emails one client's week to their family yet.
     weekly_send: true,          // email one client's week to their family
     weekly_schedule: false,     // the unbuilt scheduled Friday run, not the send
+    /* AFTER HOURS HANDOFF (17 Dec 2026). A CSM emails After Hours from Home,
+       from their own mailbox, through the same Graph call the two emails
+       above use (ahSend in index.html). It is its own switch so it can be
+       turned off without touching either of them. The server does not know
+       this name: it rides on the pocket save that records the handoff, the
+       way coverage_notes rides on csm_data_shared (see NEEDS). */
+    afterhours_send: true,
     /* ACTIVE TIME IS RECORDED AGAIN (2026-11-24). This was false so a pilot
        could not skew real usage statistics, which was right while V1 carried
        the traffic. V2 is the Hub now, so that reason is gone and leaving it
@@ -140,7 +147,7 @@
     'ltc_action','ltc_send','ltc_nudge','csm_visit','viv_visit_create','viv_visit_cancel',
     'ltc_approve','ltc_mark_sent','ltc_confirm','ltc_note','ltc_send_carrier','ltc_nudge_caregiver',
     'graph_calendar','graph_calendar_add','graph_calendar_delete','graph_mail',
-    'weekly_send','weekly_schedule',
+    'weekly_send','weekly_schedule','afterhours_send',
     'scribe_viv_write']);
   // Capabilities the server knows about. The finer ones are page-side only,
   // so they must not be checked against the server's list or they would all
@@ -153,7 +160,8 @@
     'ltc_send_carrier','ltc_nudge_caregiver','weekly_schedule']);
   // A page-side capability still depends on the transport the server gates.
   const NEEDS = { coverage_notes:'csm_data_shared', fill_priority:'csm_data_shared',
-                  community_settings:'csm_data_shared', md_cadence:'csm_data_shared' };
+                  community_settings:'csm_data_shared', md_cadence:'csm_data_shared',
+                  afterhours_send:'csm_data_pocket' };
   App.isBusinessCapability = function (c) { return BUSINESS.has(c); };
 
   /* ── What the server will actually accept ──────────────────────────────
@@ -185,19 +193,35 @@
     const d = App.serverWrite.liveDelivery || {};
     return d.weeklyFamily !== true;
   };
+  /* The After Hours handoff (17 Dec 2026). The page calls Graph itself, like
+     the two above, so this is the only place the decision is made.
+
+     The server has no delivery flag for it yet. Until it does: an ordinary
+     user's handoff is delivered, and a full-capability walkthrough account's
+     is validated and stopped, which is the rule the server applies to that
+     account for every other delivery. If the server ever answers
+     liveDelivery.afterHours, that answer wins in both directions, so the
+     handoff can be stopped, or a tester let through, without a new build. */
+  App.suppressAfterHoursSend = function () {
+    const sw = App.serverWrite || {}, d = sw.liveDelivery || {};
+    if (d.afterHours === true) return false;
+    if (d.afterHours === false) return true;
+    return sw.fullCapability === true;
+  };
   App.deliveryState = function (what) {
     const d = App.serverWrite.liveDelivery || {};
     return d[what] === true ? 'live' : 'suppressed';
   };
   /* A dry run is not an external action and is never counted as one. */
   const dryRuns = { community: 0, ltcCarrier: 0, ltcCaregiver: 0,
-                    vivCreate: 0, vivCancel: 0, ltcStatus: 0, weeklyFamily: 0 };
+                    vivCreate: 0, vivCancel: 0, ltcStatus: 0, weeklyFamily: 0, afterHours: 0 };
   const liveSends = { community: 0, ltcCarrier: 0, ltcCaregiver: 0,
-                      vivCreate: 0, vivCancel: 0, ltcStatus: 0, weeklyFamily: 0 };
+                      vivCreate: 0, vivCancel: 0, ltcStatus: 0, weeklyFamily: 0, afterHours: 0 };
   App.countDryRun = function (k) { if (k in dryRuns) dryRuns[k]++; };
   App.countLiveSend = function (k) { if (k in liveSends) liveSends[k]++; };
   App.sendCounters = function () {
     return { weeklyFamilyDryRuns: dryRuns.weeklyFamily, weeklyFamilyLive: liveSends.weeklyFamily,
+             afterHoursDryRuns: dryRuns.afterHours, afterHoursLive: liveSends.afterHours,
              communitySendDryRuns: dryRuns.community, communitySendLive: liveSends.community,
              ltcCarrierDryRuns: dryRuns.ltcCarrier,   ltcCarrierLive: liveSends.ltcCarrier,
              ltcCaregiverDryRuns: dryRuns.ltcCaregiver, ltcCaregiverLive: liveSends.ltcCaregiver,
@@ -588,6 +612,16 @@
       endpoint: 'vivProxy?endpoint=community_email&send=1 + graph sendMail', operation: 'POST',
       message: 'Sending is not switched on in this version yet \u2014 use the current Hub to send.'
     });
+    /* The After Hours handoff from Home (17 Dec 2026). Refused here, before
+       a token is asked for, when the capability is off. No `intent`: ahSend
+       claims its own Graph request at the moment it sends, as the weekly
+       family email does, so an early return cannot leave an authorisation
+       behind for some other request to use. */
+    gate('ahSend', {
+      feature: 'After Hours handoff', capability: 'afterhours_send',
+      endpoint: 'graph.microsoft.com/v1.0/me/sendMail', operation: 'POST',
+      message: 'The After Hours handoff cannot be sent right now. Nothing was sent.'
+    });
     gate('saveEmailComm', {
       feature: 'Save community email settings', capability: 'csm_data_shared',
       endpoint: 'vivProxy?endpoint=csm_data', operation: 'POST',
@@ -756,10 +790,11 @@
         // with "community email is not switched on" until it was listed:
         // accurate that it was blocked, wrong about what it was (2026-11-02).
         { re: /graph\.microsoft\.com\/v1\.0\/me\/sendMail/i,
-          caps: ['community_send_test', 'community_send_real', 'weekly_send'],
+          caps: ['community_send_test', 'community_send_real', 'weekly_send', 'afterhours_send'],
           recordType: 'outgoing email',
           typeFor: function (cap) {
-            return cap === 'weekly_send' ? 'weekly schedule email' : 'community email';
+            return cap === 'weekly_send' ? 'weekly schedule email'
+                 : cap === 'afterhours_send' ? 'After Hours handoff' : 'community email';
           } },
         { re: /graph\.microsoft\.com\/v1\.0\/me\/events/i,
           caps: ['graph_calendar_add', 'graph_calendar_delete'], recordType: 'calendar event' }

@@ -59,7 +59,11 @@ ok('the verdict is derived, not saved, when it is read',
    !!v && !/queueSave|DATA\.shared=/.test(v));
 const ack = (OB.match(/function d30Ack\(cid\)\{[\s\S]*?\n\}/) || [''])[0];
 ok('the only write is the acknowledgement', !!ack && /queueSave\(\);/.test(ack));
-ok('...which a manager or director makes', /P\.isManager\|\|P\.isDirector/.test(ack));
+/* 17 Dec 2026: the check moved into _obMgr(), which asks the same two flags
+   and then who is looking, so a CSM covering a manager's Hub cannot clear one. */
+ok('...which a manager or director makes',
+   /if\(!_obMgr\(\)\)\{ showToast\('Only a manager or director can clear a Day 30 result\.'\)/.test(ack) &&
+   /function _obMgr\(\)\{\s*\n\s*if\(!\(P&&\(P\.isManager\|\|P\.isDirector\)\)\)return false;/.test(OB));
 ok('...and which the read-only guard knows about',
    /\['d30Ack',\s*'clear a Day 30 result'\]/.test(RD));
 

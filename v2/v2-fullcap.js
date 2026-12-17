@@ -87,7 +87,11 @@
     ['LTC skip / note',      'ltc_note',             { consequential: true }],
     ['LTC carrier packet',   'ltc_send_carrier',     { delivery: 'ltcCarrier' }],
     ['LTC caregiver text',   'ltc_nudge_caregiver',  { delivery: 'ltcCaregiver' }],
-    ['Weekly family email',  'weekly_schedule',      { unbuilt: true }]
+    ['Weekly family email',  'weekly_schedule',      { unbuilt: true }],
+    /* The After Hours handoff from Home (17 Dec 2026). The server has no
+       delivery flag for it, so the row asks the policy the same question the
+       send itself asks, rather than reading a flag that is not there. */
+    ['After Hours handoff',  'afterhours_send',      { suppressedBy: 'suppressAfterHoursSend' }]
   ];
   App.capabilityInspector = function () {
     const sw = App.serverWrite || {};
@@ -103,6 +107,7 @@
       if (opt.unbuilt) mode = 'Unbuilt';
       else if (!can) mode = 'Unavailable';
       else if (opt.delivery) mode = d[opt.delivery] === true ? 'Live' : 'Suppressed';
+      else if (opt.suppressedBy) mode = (typeof App[opt.suppressedBy] === 'function' && App[opt.suppressedBy]()) ? 'Suppressed' : 'Live';
       else if (opt.consequential && suppressOps) mode = 'Suppressed';
       else mode = 'Live';
       return {

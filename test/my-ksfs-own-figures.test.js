@@ -29,7 +29,9 @@ const feed = {
 };
 function run(P) {
   const host = { innerHTML: '' };
-  const env = { P, host,
+  // 17 Dec 2026: the card asks managerViewAllowed() instead of reading the
+  // three flags itself. Nobody is covering anybody here, so it is the flags.
+  const env = { P, host, managerViewAllowed: () => !!(P.isManager || P.isDirector || P.isCSC),
     document: { getElementById: () => host },
     window: { tributeKsfGate: null },
     fetch: async () => ({ ok: true, json: async () => feed }),

@@ -718,8 +718,16 @@ function obApprovals(){
   return ((DATA.shared&&DATA.shared.dischargeApprovals)||{});
 }
 function obApprovalFor(cid){ return obApprovals()[cid]||null; }
+/* Is this a manager or director at work, for the three manager-only controls
+   on this page? It was the profile's flags alone, which a CSM covering a
+   manager's Hub also satisfies (17 Dec 2026). index.html's managerViewAllowed()
+   adds the other half: who is actually looking. */
+function _obMgr(){
+  if(!(P&&(P.isManager||P.isDirector)))return false;
+  return typeof managerViewAllowed==='function'?managerViewAllowed():true;
+}
 function obApprove(cid){
-  if(!(P&&(P.isManager||P.isDirector))){ showToast('Only a manager or director can approve a discharge.'); return; }
+  if(!_obMgr()){ showToast('Only a manager or director can approve a discharge.'); return; }
   DATA.shared=DATA.shared||{};
   DATA.shared.dischargeApprovals=DATA.shared.dischargeApprovals||{};
   DATA.shared.dischargeApprovals[cid]={by:P.name,at:new Date().toISOString()};
@@ -1400,7 +1408,7 @@ function d30Summary(c,v){
    records that a manager has read it, and freezes the Day 30 answer as the
    fact about Day 30 that it is. */
 function d30Ack(cid){
-  if(!(P&&(P.isManager||P.isDirector))){ showToast('Only a manager or director can clear a Day 30 result.'); return; }
+  if(!_obMgr()){ showToast('Only a manager or director can clear a Day 30 result.'); return; }
   const c=(_obAllClients().find(x=>x.c.id===cid)||{}).c;
   if(!c)return;
   const v=d30Verdict(c);
@@ -1466,7 +1474,7 @@ function renderObManager(){
      should stop being asked. */
   if(!P){ if(_obMgrWaits<20){ _obMgrWaits++; setTimeout(renderObManager,500); } return; }
   _obMgrWaits=0;
-  const isMgr=!!(P&&(P.isManager||P.isDirector));
+  const isMgr=_obMgr();
   el.style.display=isMgr?'':'none';
   if(!isMgr)return;
   const all=_obAllClients();

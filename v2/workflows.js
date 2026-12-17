@@ -808,6 +808,11 @@
         '<span class="ec-set-open">Settings</span></summary>' +
         settings +
       '</details>';
+    /* The To and CC boxes each have an "Add from contacts" list now (17 Dec
+       2026). V1's own renderEmailCommDetail asks for the community's contacts
+       when it draws; this function replaces that one, so it has to ask too,
+       or the lists would wait for somebody to open "Who to call". */
+    try { if (typeof window._ecEnsureContacts === 'function') window._ecEnsureContacts(); } catch (e) {}
     if (typeof window.renderEmailDraft === 'function') window.renderEmailDraft();
   }
 

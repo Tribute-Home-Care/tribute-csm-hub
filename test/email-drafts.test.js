@@ -111,7 +111,10 @@ ok('a locked draft refuses to open until an approval is recorded',
    /if\(d\.locked&&!obApprovalFor\(_obProofFor\.cid\)\)\{\n?\s*showToast\('This draft is locked until a manager approves/.test(CODE));
 ok('...and opens once one is', /else if\(d&&d\.locked\)\{ db\.style\.display=''; db\.disabled=false;/.test(CODE));
 ok('only a manager or director can record the approval',
-   /if\(!\(P&&\(P\.isManager\|\|P\.isDirector\)\)\)\{ showToast\('Only a manager or director can approve a discharge\.'\)/.test(CODE));
+   /* 17 Dec 2026: through _obMgr(), which keeps the two flags and adds who
+      is looking (a CSM covering a manager's Hub is refused). */
+   /if\(!_obMgr\(\)\)\{ showToast\('Only a manager or director can approve a discharge\.'\)/.test(CODE) &&
+   /function _obMgr\(\)\{\s*\n\s*if\(!\(P&&\(P\.isManager\|\|P\.isDirector\)\)\)return false;/.test(CODE));
 ok('the approval is recorded with who and when',
    /DATA\.shared\.dischargeApprovals\[cid\]=\{by:P\.name,at:new Date\(\)\.toISOString\(\)\};/.test(CODE));
 ok('...and is shared, so the CSM\'s Hub sees it too',

@@ -153,7 +153,13 @@
 
   // Convenience reads the redesign asks for constantly.
   Object.defineProperty(app, 'isManagerish', {
-    get: function () { const p = app.profile; return !!(p && (p.isManager || p.isCSC || p.isDirector)); },
+    /* Asks V1's managerViewAllowed() when it is there (17 Dec 2026): a CSM
+       covering a manager's Hub is not managerish. Same three flags otherwise. */
+    get: function () {
+      const p = app.profile;
+      if (!(p && (p.isManager || p.isCSC || p.isDirector))) return false;
+      return typeof window.managerViewAllowed === 'function' ? !!window.managerViewAllowed() : true;
+    },
     enumerable: true
   });
   Object.defineProperty(app, 'ready', {

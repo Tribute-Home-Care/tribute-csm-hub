@@ -30,7 +30,7 @@
   })();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
-<script src="./entra-auth.js?v=2026-12-17T17:21"></script>
+<script src="./entra-auth.js?v=2026-12-17T18:08"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23FF5A1F'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -179,6 +179,8 @@ mark{background:#F8EEDB;color:inherit;border-radius:2px;padding:0 1px;}
 .stxt{font-size:12.5px;color:#3D3833;line-height:1.5;}
 .cc{background:#fff;border-radius:11px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,.07);cursor:pointer;transition:all .15s;border:2px solid transparent;}
 .cc:hover{border-color:var(--navy);box-shadow:0 4px 12px rgba(0,0,0,.1);}
+/* After Hours handoff (17 Dec 2026): a send button that is off has to look off. */
+#ah-send:disabled{opacity:.5;cursor:not-allowed;}
 .todo-item{display:flex;align-items:flex-start;gap:9px;padding:9px 11px;border-radius:8px;border:1px solid #EAE6DF;margin-bottom:6px;background:#fff;}
 .todo-item.done-item{opacity:.55;}
 .todo-item input[type=checkbox]{width:14px;height:14px;margin-top:2px;accent-color:var(--navy);flex-shrink:0;cursor:pointer;}
@@ -443,6 +445,29 @@ mark{background:#F8EEDB;color:inherit;border-radius:2px;padding:0 1px;}
           <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#6B655C;margin-bottom:5px;">📝 Quick Notes</div>
           <textarea class="fc" id="quick-notes" style="min-height:60px;font-size:12px;" placeholder="Scratch pad — auto-saves to your profile."></textarea>
         </div>
+      </div>
+      <!-- AFTER HOURS HANDOFF (tickets of 15 Dec; 17 Dec 2026). "A spot on
+           their home page where the CSMs could submit items for After Hours
+           ... and it get sent to Megan before the EOD. We currently have a
+           Teams chat, and it is a totally manual process for everyone."
+           First version: one email per handoff, from the CSM's own mailbox,
+           the moment they press send. Who receives it is a Hub setting
+           (settings.afterHoursTo), never an address written here. -->
+      <div class="card" id="home-ah-card">
+        <div class="ct" style="margin-bottom:4px;">After Hours handoff</div>
+        <p style="font-size:11.5px;color:#8C857B;margin-bottom:8px;">Anything After Hours should know tonight. It is emailed from your mailbox as soon as you send it.</p>
+        <div id="ah-setup" style="display:none;font-size:12px;color:#92580B;background:#FAF2E0;border-radius:8px;padding:8px 10px;margin-bottom:8px;">After Hours handoff is not set up yet. Ask Andrew to add who receives it.</div>
+        <div class="fg" style="margin-bottom:6px;"><label class="fl" for="ah-client">Client (optional)</label>
+          <select class="fc" id="ah-client" style="font-size:12px;padding:6px 8px;"><option value="">No specific client</option></select></div>
+        <div class="fg" style="margin-bottom:6px;"><label class="fl" for="ah-text">What After Hours needs to know</label>
+          <textarea class="fc" id="ah-text" style="min-height:64px;font-size:12.5px;" maxlength="4000" placeholder="e.g. The Sunday morning visit is still open. Family knows."></textarea></div>
+        <div class="fg" style="margin-bottom:8px;"><label class="fl" for="ah-action">What to do if it comes up (optional)</label>
+          <textarea class="fc" id="ah-action" style="min-height:44px;font-size:12.5px;" maxlength="4000" placeholder="e.g. Call the daughter first, then me."></textarea></div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-p btn-sm" id="ah-send" onclick="ahSend()">Send to After Hours</button>
+          <span id="ah-msg" role="status" aria-live="polite" style="font-size:11.5px;color:#8C857B;"></span>
+        </div>
+        <div id="ah-today" style="margin-top:10px;"></div>
       </div>
       <div class="card" id="home-coc-card" style="display:none;">
         <div class="ct" style="margin-bottom:4px;">🩺 Change of condition</div>
@@ -1594,6 +1619,15 @@ mark{background:#F8EEDB;color:inherit;border-radius:2px;padding:0 1px;}
       <div class="fg"><label class="fl">Team Sync Key (optional fallback)</label><input type="password" class="fc" id="settings-viv-key" placeholder="Leave blank to keep the current key"></div>
       <p style="font-size:11.5px;color:#8C857B;" id="settings-viv-key-status"></p>
     </div>
+    <!-- Who receives the After Hours handoff from Home (17 Dec 2026). Shown
+         to everyone so they can see where it goes; only a manager or an
+         administrator can change it. -->
+    <div style="margin:18px 0 6px;">
+      <p style="font-size:13px;font-weight:600;color:var(--navy);margin-bottom:4px;">After Hours handoff</p>
+      <p style="font-size:12.5px;color:#6B655C;margin-bottom:10px;line-height:1.6;">Who receives a handoff a CSM sends from Home. One or more email addresses, separated by commas.</p>
+      <div class="fg"><label class="fl" for="settings-ah-to">Send After Hours handoffs to</label><input type="text" class="fc" id="settings-ah-to" placeholder="name@example.com, name@example.com"></div>
+      <p style="font-size:11.5px;color:#8C857B;" id="settings-ah-note"></p>
+    </div>
     <div class="mf">
       <button class="btn btn-o" onclick="closeM('m-settings')">Cancel</button>
       <button class="btn btn-p" onclick="saveSettings()">Save Settings</button>
@@ -2103,7 +2137,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-17T17:21';
+const HUB_BUILD='2026-12-17T18:08';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
@@ -2372,6 +2406,27 @@ function accountIsManager(acct){
   const p=profileForAccount(acct);
   return !!(p&&p.isManager);
 }
+/* A CSM COVERING A MANAGER DOES NOT BECOME ONE (17 Dec 2026). Since today a
+   CSM can open a same-market colleague's Hub to cover for them, and one of
+   those colleagues is a Senior CSM who is also a manager. Everything that
+   asked "is this a manager's Hub?" then answered yes for the CSM covering
+   her: Team, Client Pulse, Change password, and the manager controls inside
+   shared pages.
+
+   So the question is asked in one place, and it has two halves: the Hub on
+   screen belongs to a manager, partner or director, AND the person looking is
+   either its owner or a manager or admin themselves. The manager on her own
+   Hub, and a manager or admin looking inside it, get exactly what they got
+   before. Only a non-manager inside somebody else's Hub is answered no. */
+function managerViewAllowed(){
+  if(!P||!(P.isManager||P.isCSC||P.isDirector))return false;
+  return !isViewingAs()||accountIsManager(ACCT);
+}
+// The one new case, for the places that must refuse rather than merely hide:
+// a manager's Hub is open and the person looking may not have the manager view.
+function managerViewRefused(){
+  return !!(P&&(P.isManager||P.isCSC||P.isDirector))&&!managerViewAllowed();
+}
 async function routeAfterConnect(){
   const acct=await resolveAccount();
   if(!acct){showHubScreen();return;} // no MSAL account (shouldn't happen behind the gate) — fall back to the picker
@@ -2516,7 +2571,11 @@ async function launchProfile(id){
     const el=document.getElementById('nav-md');
     if(el)el.style.display=show?'flex':'none';
   })();
-  if(P.isManager||P.isCSC||P.isDirector){
+  // managerViewAllowed(), not the profile's flags alone: a CSM covering a
+  // manager gets a CSM's sidebar (17 Dec 2026). The V2 rail reuses these same
+  // elements and its router only opens a page whose nav item is showing, so
+  // this one decision hides the pages there as well.
+  if(managerViewAllowed()){
     document.getElementById('mgr-sec').style.display='block';
     document.getElementById('nav-team').style.display='flex';
     // Courtney, 10/15: the Pulse page comes out of the CSM nav (it now leads the
@@ -2569,6 +2628,9 @@ async function launchProfile(id){
 }
 
 function changePwd(){
+  // Not for a CSM covering a manager's Hub (17 Dec 2026). The link is hidden
+  // for them; this is for anything that calls it directly.
+  if(!managerViewAllowed()){showToast('Only the manager can change this password.');return;}
   localStorage.removeItem(PWD_KEY);
   pendingProfileId='courtney';
   document.getElementById('pwd-title').textContent='Change Manager Password';
@@ -2611,7 +2673,11 @@ function setJuliaFilter(market, btn){
 // ═══════════════════════ NAV ═══════════════════════
 // Name of a page for active time: its sidebar label, else its id.
 function _pageLabel(p,el){ const n=el||document.querySelector('.nav-item[onclick*="\''+p+'\'"]'); return ((n&&n.textContent)||p).replace(/\s+/g,' ').trim().slice(0,60); }
+const MANAGER_PAGES=['team','pulse'];
 function showPage(p,el){
+  // A CSM covering a manager's Hub does not get the manager pages (17 Dec
+  // 2026). The nav items are hidden; this stops every other way in.
+  if(MANAGER_PAGES.includes(p)&&managerViewRefused()){showToast('That page is for managers. It is not part of covering.');return;}
   if(window.TributeUsage)TributeUsage.setView(_pageLabel(p,el));   // active time by page (tribute-usage.js)
   document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));
@@ -2621,7 +2687,7 @@ function showPage(p,el){
 }
 function aTab(t,el){['kb','emails','scenarios','decision'].forEach(x=>{document.getElementById('asst-'+x).classList.remove('active');});document.querySelectorAll('#page-assistant .tab').forEach(x=>x.classList.remove('active'));document.getElementById('asst-'+t).classList.add('active');el.classList.add('active');if(t==='emails')renderTemplates();if(t==='scenarios')renderScenarios();if(t==='decision')renderDecision();_updateAsstAdminBars();}
 function _updateAsstAdminBars(){
-  const isMgr=!!(P?.isManager||P?.isCSC);
+  const isMgr=managerViewAllowed()&&!!(P?.isManager||P?.isCSC);   // covering a manager is not managing (17 Dec 2026)
   const kbBar=document.getElementById('kb-mgr-bar');
   const tplBar=document.getElementById('tpl-mgr-bar');
   const scBar=document.getElementById('sc-mgr-bar');
@@ -3618,6 +3684,7 @@ function updateHome(){
   renderUpcomingVisits();
   renderCoveringBanner();
   syncTC();renderTodos();loadQN();
+  try{renderAhHandoff();}catch(e){}   // After Hours handoff card (17 Dec 2026)
   // 1:1 Notes card (non-manager CSMs only)
   const onOneCard=document.getElementById('home-1on1-card');
   if(onOneCard){
@@ -6624,12 +6691,30 @@ function finishTodo(outcomeId){
   showToast(o.label+' \u00b7 saved to the client record');
 }
 
-function addTodo(){const t=document.getElementById('td-text').value.trim();if(!t)return;const td=get('todos');td.unshift({id:Date.now().toString(),text:t,clientId:document.getElementById('td-client').value,due:document.getElementById('td-due').value,priority:document.getElementById('td-pri').value,done:false,createdAt:new Date().toISOString()});set('todos',td);document.getElementById('td-text').value='';document.getElementById('td-due').value='';document.getElementById('td-client').value='';renderTodos();showToast('Task added!');}
+/* THE TO-DO BOX ON EVERY PAGE ADDS THROUGH HERE TOO (ticket of 15 Dec; 17 Dec
+   2026): "we can keep the 'to do' list box open on each page so they can add
+   easy notes for themselves in the to do list". The box (redesign.js, the
+   to-do dock) hands its text in as a string. The Home card passes nothing and
+   is read from its own boxes exactly as before, so there is one way a to-do
+   is made and one list it lands in. */
+function addTodo(quick){
+  const fromBox=typeof quick==='string';
+  const val=id=>fromBox?'':document.getElementById(id).value;
+  const t=(fromBox?quick:document.getElementById('td-text').value).trim();if(!t)return;
+  const td=get('todos');
+  td.unshift({id:Date.now().toString(),text:t,clientId:val('td-client'),due:val('td-due'),priority:fromBox?'normal':document.getElementById('td-pri').value,done:false,createdAt:new Date().toISOString()});
+  set('todos',td);
+  if(!fromBox){document.getElementById('td-text').value='';document.getElementById('td-due').value='';document.getElementById('td-client').value='';}
+  renderTodos();showToast('Task added!');
+}
 function toggleTodo(id){const td=get('todos'),i=td.findIndex(t=>t.id===id);if(i>-1)td[i].done=!td[i].done;set('todos',td);renderTodos();}
 function delTodo(id){set('todos',get('todos').filter(t=>t.id!==id));renderTodos();}
 function clearDone(){set('todos',get('todos').filter(t=>!t.done));renderTodos();showToast('Cleared completed tasks.');}
 function renderTodos(){
   const td=get('todos')||[],cl=get('clients')||[],cm=Object.fromEntries(cl.map(c=>[c.id,c.name]));
+  // Every change to the list ends here, so this is where anything else that
+  // shows to-dos is told (the to-do box on every page, 17 Dec 2026).
+  try{document.dispatchEvent(new CustomEvent('tribute:todos'));}catch(e){}
   const el=document.getElementById('todo-list');
   if(!el)return;
   /* The generated ones sit with the CSM's own, tagged with where they came
@@ -6650,6 +6735,131 @@ function renderTodos(){
 }
 function loadQN(){document.getElementById('quick-notes').value=getStr('quicknotes');}
 document.addEventListener('input',e=>{if(e.target.id==='quick-notes'&&P)setStr('quicknotes',e.target.value);});
+
+// ═══════════════════════ AFTER HOURS HANDOFF ═══════════════════════
+/* Tickets of 15 Dec, built 17 Dec 2026. The CSMs tell After Hours what to
+   expect tonight in a Teams chat, by hand, and it is "a totally manual process
+   for everyone". This is the first version of a place to do it from Home.
+
+   WHAT IT IS: one email per handoff, sent at once from the mailbox of the
+   person signed in (the same delegated Graph send the community email uses),
+   and a line kept in the profile pocket so the CSM can see it went.
+
+   WHAT IT IS NOT, on purpose: no summary written for them, no Teams post, no
+   end-of-day batch. Those were all in the ticket as ideas and none was asked
+   for as the first step.
+
+   WHO RECEIVES IT is DATA.shared.settings.afterHoursTo and nothing else. No
+   address is written in this file. Empty means the card says so and the
+   button is off. */
+function _ahRecipients(){ return _ecAddrs((DATA.shared&&DATA.shared.settings&&DATA.shared.settings.afterHoursTo)||''); }
+function _ahDay(d){ return d.toLocaleDateString('en-US',{month:'short',day:'numeric'}); }
+function _ahSubject(clientName,who,when){
+  return 'After Hours handoff: '+(clientName||'General')+' ('+who+', '+_ahDay(when)+')';
+}
+function _ahWhere(c){ return c?[c.loc,c.city].map(x=>String(x||'').trim()).filter(Boolean).join(', '):''; }
+function _ahEmailHtml(h){
+  const para=t=>escHtml(String(t||'')).replace(/\r?\n/g,'<br>');
+  const row=(k,v)=>v?'<tr><td style="padding:6px 14px 6px 0;vertical-align:top;color:#6B655C;white-space:nowrap;">'+k+'</td><td style="padding:6px 0;vertical-align:top;color:#1C1A17;">'+v+'</td></tr>':'';
+  return '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1C1A17;line-height:1.5;">'
+    +'<p style="margin:0 0 10px;"><b>After Hours handoff</b></p>'
+    +'<table style="border-collapse:collapse;font-size:14px;">'
+    +row('Client',escHtml(h.clientName||'No specific client'))
+    +row('Community / city',escHtml(h.where||''))
+    +row('What After Hours needs to know',para(h.text))
+    +row('What to do if it comes up',para(h.action))
+    +row('From',escHtml(h.by)+(h.hubOf&&h.hubOf!==h.by?' (covering for '+escHtml(h.hubOf)+')':''))
+    +row('Sent',escHtml(h.when.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})))
+    +'</table>'
+    +'<p style="margin:14px 0 0;font-size:12px;color:#8C857B;">Sent from the Tribute CSM Hub.</p></div>';
+}
+function _ahMsg(html,color){ const el=document.getElementById('ah-msg'); if(el){ el.innerHTML=html||''; el.style.color=color||'#8C857B'; } }
+// What this profile has handed off today, newest first.
+function _ahToday(){
+  const day=new Date().toDateString();
+  return (get('ahHandoffs')||[]).filter(h=>h&&h.at&&new Date(h.at).toDateString()===day);
+}
+function renderAhHandoff(){
+  const card=document.getElementById('home-ah-card'); if(!card||!P)return;
+  const sel=document.getElementById('ah-client');
+  if(sel){
+    const cur=sel.value, cl=(get('clients')||[]).slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+    sel.innerHTML='<option value="">No specific client</option>'+cl.map(c=>'<option value="'+escHtml(String(c.id))+'">'+escHtml(c.name||'')+'</option>').join('');
+    sel.value=cur; if(sel.value!==cur)sel.value='';
+  }
+  const ready=_ahRecipients().length>0;
+  const setup=document.getElementById('ah-setup'); if(setup)setup.style.display=ready?'none':'';
+  const ro=typeof writesBlocked==='function'&&writesBlocked();
+  const btn=document.getElementById('ah-send'); if(btn&&!_ahSending)btn.disabled=!ready||ro;
+  const box=document.getElementById('ah-today');
+  if(box){
+    const list=_ahToday();
+    box.innerHTML=list.length
+      ? '<div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#6B655C;margin-bottom:4px;">Handed off today</div>'
+        +list.map(h=>'<div style="font-size:12px;color:#3D3833;padding:4px 0;border-top:1px solid #F1EEE8;"><span style="color:#8C857B;">'
+          +escHtml(new Date(h.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))+'</span> · <b style="font-weight:600;">'
+          +escHtml(h.clientName||'General')+'</b> · '+escHtml(String(h.text||'').split(/\r?\n/)[0].slice(0,90))+'</div>').join('')
+      : '';
+  }
+}
+let _ahSending=false;
+async function ahSend(){
+  // A second click while the first is still going sends nothing.
+  if(_ahSending)return;
+  /* READ-ONLY MEANS NOTHING LEAVES. Looking inside somebody else's Hub
+     without turning writing on, an email from your own mailbox is exactly the
+     thing the banner promises will not happen. Refused before a token is
+     asked for or a request is built. */
+  if(typeof writesBlocked==='function'&&writesBlocked()){ _viewAsRefuse(); _ahMsg('Read-only: nothing was sent.','#92580B'); return; }
+  const to=_ahRecipients();
+  if(!to.length){ _ahMsg('After Hours handoff is not set up yet. Ask Andrew to add who receives it.','#92580B'); return; }
+  const tEl=document.getElementById('ah-text'), aEl=document.getElementById('ah-action'), cEl=document.getElementById('ah-client');
+  const text=String(tEl.value||'').trim(), action=String(aEl.value||'').trim();
+  if(!text){ _ahMsg('Say what After Hours needs to know first.','#92580B'); if(tEl.focus)tEl.focus(); return; }
+  const c=(get('clients')||[]).find(x=>String(x.id)===String(cEl.value))||null;
+  const btn=document.getElementById('ah-send');
+  _ahSending=true; if(btn){btn.disabled=true;btn.textContent='Sending\u2026';}
+  _ahMsg('Sending\u2026');
+  try{
+    const gate=window.tributeKsfGate;
+    const tok=gate&&gate.getGraphToken?await gate.getGraphToken(['Mail.Send']):null;
+    if(!tok)throw new Error('Outlook permission was not granted. Ask Andrew to enable Mail.Send for the hub app.');
+    const now=new Date(), who=whoIsActing();
+    const h={clientId:c?c.id:'',clientName:c?c.name:'',where:_ahWhere(c),text,action,by:who,hubOf:P.name,when:now};
+    const msg={subject:_ahSubject(h.clientName,who,now),body:{contentType:'HTML',content:_ahEmailHtml(h)},
+      toRecipients:to.map(a=>({emailAddress:{address:a}}))};
+    // THE DELIVERY BOUNDARY, the same one the community email has. Everything
+    // above is real. In full-capability test mode it stops here, says so, and
+    // is not written down as sent.
+    const TA=window.TributeApp;   // the V2 write policy, when that layer is loaded
+    if(TA&&TA.suppressAfterHoursSend&&TA.suppressAfterHoursSend()){
+      TA.countDryRun&&TA.countDryRun('afterHours');
+      _ahMsg('<b>Validated, nothing sent.</b> '+to.length+' recipient'+(to.length===1?'':'s')+', subject &ldquo;'+escHtml(msg.subject)+'&rdquo;. Delivery is off in test mode.','#8A5207');
+      showToast('Validated, nothing sent.');
+      return;
+    }
+    // Tell the V2 write policy which capability this Graph request belongs
+    // to, at the moment it goes and not before (the weekly family email does
+    // the same). ahSend is gated on afterhours_send on the way in; without
+    // this the request would arrive unclaimed and be refused.
+    if(TA&&TA.installWritePolicy)TA.__intent={capability:'afterhours_send',at:Date.now()};
+    const r=await fetch('https://graph.microsoft.com/v1.0/me/sendMail',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify({saveToSentItems:true,message:msg})});
+    if(r.status!==202){const t=await r.text();throw new Error('Outlook said '+r.status+': '+String(t).slice(0,180));}
+    TA&&TA.countLiveSend&&TA.countLiveSend('afterHours');
+    // Written down only after Outlook accepted it. The last 60 are kept.
+    const list=get('ahHandoffs')||[];
+    list.unshift({id:'ah'+now.getTime(),at:now.toISOString(),clientId:h.clientId,clientName:h.clientName,text,action,sentTo:to.join(', '),by:who});
+    set('ahHandoffs',list.slice(0,60));
+    tEl.value='';aEl.value='';cEl.value='';
+    _ahMsg('Sent to After Hours. It is in your Sent Items.','#0F6E56');
+    showToast('Sent to After Hours.');
+  }catch(err){
+    _ahMsg('Send failed: '+escHtml(String(err&&err.message||err))+' Nothing was sent; you can try again.','#B42318');
+  }finally{
+    _ahSending=false; if(btn)btn.textContent='Send to After Hours';
+    try{renderAhHandoff();}catch(e){}
+  }
+}
 
 // ═══════════════════════ COVERAGE (shared across all CSMs) ═══════════════════════
 const getCov=()=>DATA.shared?.coverage||[];
@@ -7242,7 +7452,8 @@ function renderCommunityDetail(force){
     </div>`;
   _cmDrawHsPicker();
   const _k=_cmNorm(_cmDirSel), _name=_cmDirSel;
-  if(!_cmContacts[_k]) loadCommunityContacts(_name).then(()=>{ if(_cmDirSel===_name)_cmDrawHsPicker(); });
+  if(!_cmContacts[_k]) loadCommunityContacts(_name).then(()=>{ if(_cmDirSel===_name)_cmDrawHsPicker(); try{_ecDrawPickers();}catch(e){} });
+  try{_ecDrawPickers();}catch(e){}   // contacts added in the Hub are offered for the Friday email too (17 Dec 2026)
 }
 /* CONTACTS FROM HUBSPOT (CSM meeting, 17 Dec 2026). Nobody had filled in a
    single community's contacts, because it meant typing every one by hand while
@@ -7251,8 +7462,20 @@ function renderCommunityDetail(force){
    community's name; the CSM picks, checks and saves. Nothing is saved until
    they press Save, and nothing is written back to HubSpot. */
 let _cmContacts={};
-async function loadCommunityContacts(name){
+// One lookup at a time per community (17 Dec 2026): the Friday email settings
+// now ask for the same contacts the "Who to call" form does, at the same
+// moment, and both get the one answer.
+let _cmContactsBusy={};
+function loadCommunityContacts(name){
   const k=_cmNorm(name);
+  if(_cmContactsBusy[k])return _cmContactsBusy[k];
+  const p=_cmFetchContacts(name,k);
+  _cmContactsBusy[k]=p;
+  const done=()=>{ if(_cmContactsBusy[k]===p)delete _cmContactsBusy[k]; };
+  p.then(done,done);
+  return p;
+}
+async function _cmFetchContacts(name,k){
   try{
     const r=await fetch(VIV_PROXY+'?endpoint=community_contacts&name='+encodeURIComponent(name),{headers:await dataHeaders()});
     const j=await r.json();
@@ -7470,6 +7693,86 @@ function selectEmailComm(n){
   // A different community is a different form: never carry edits across.
   renderCommunityDetail(true);
 }
+/* PICK THE FRIDAY EMAIL'S RECIPIENTS FROM THE COMMUNITY'S CONTACTS (17 Dec
+   2026). The To and CC boxes were free typing, on a page that already knows
+   who works at the community: the HubSpot contacts, the ones added in the
+   Hub, and the saved main contact. A small "Add from contacts" list under
+   each box now puts a chosen address into it.
+
+   It only ever ADDS to the box. What was typed stays where it was, an address
+   already there is not added twice, and nothing is saved until the same Save
+   settings button is pressed.
+
+   It does not depend on the "Who to call" section: the contacts are asked for
+   here as well, and the lists fill in when they arrive. */
+let _ecContactsTried={};
+function _ecContactList(){
+  if(!_ecSel)return [];
+  const d=((DATA.shared&&DATA.shared.communities)||{})[_ecSel]||{};
+  const r=_cmContacts[_cmNorm(_ecSel)]||{};
+  // Contacts added in the Hub: the form's working copy when this community's
+  // form is the one open (it may hold one not saved yet), else the saved ones.
+  const extras=(_cmDirSel===_ecSel&&_cmExtraWork)?_cmExtraWork:(d.extraContacts||[]);
+  const all=(r.contacts||[]).concat(extras);
+  if(d.mainEmail)all.push({name:d.mainContact||'',title:d.mainTitle||'',email:d.mainEmail});
+  const seen=new Set(), out=[];
+  all.forEach(c=>{
+    const a=_ecAddrs(c&&c.email)[0]; if(!a)return;
+    const k=a.toLowerCase(); if(seen.has(k))return; seen.add(k);
+    out.push({email:a,label:[c.name,c.title].map(x=>String(x||'').trim()).filter(Boolean).join(' · ')||a});
+  });
+  return out;
+}
+function _ecContactsLoading(){
+  const k=_cmNorm(_ecSel||''); return !!_ecSel&&!_cmContacts[k]&&_ecContactsTried[k]!==true;   // not answered yet, or being asked
+}
+function _ecPickHtml(which){
+  const list=_ecContactList(), id='ec-'+which+'-add', what=which==='cc'?'CC':'To';
+  const lab='<label for="'+id+'" style="position:absolute;left:-9999px;">Add a contact to '+what+'</label>';
+  if(!list.length){
+    return lab+'<select class="fc" id="'+id+'" disabled style="font-size:11.5px;padding:4px 8px;color:#8C857B;"><option>'
+      +(_ecContactsLoading()?'Loading contacts\u2026':'No contacts with an email yet')+'</option></select>';
+  }
+  return lab+'<select class="fc" id="'+id+'" onchange="_ecPickAdd(\''+which+'\',this)" style="font-size:11.5px;padding:4px 8px;">'
+    +'<option value="">Add from contacts\u2026</option>'
+    +list.map(c=>'<option value="'+escHtml(c.email)+'">'+escHtml(c.label)+'</option>').join('')+'</select>';
+}
+// Redraws the two lists only. The boxes themselves are never rebuilt here, so
+// an address somebody is in the middle of typing is not lost when contacts land.
+function _ecDrawPickers(){
+  ['to','cc'].forEach(w=>{ const el=document.getElementById('ec-'+w+'-pick'); if(el)el.innerHTML=_ecPickHtml(w); });
+}
+function _ecEnsureContacts(){
+  const name=_ecSel; if(!name)return;
+  const k=_cmNorm(name);
+  if(_cmContacts[k]||_ecContactsTried[k]==='busy')return;
+  _ecContactsTried[k]='busy';
+  const done=()=>{ _ecContactsTried[k]=true; if(_ecSel===name)_ecDrawPickers(); };
+  loadCommunityContacts(name).then(done,done);
+}
+// Adds addr to what is in the box, in the box's own style. Returns the new
+// text, or null when the address is already there.
+function _ecAppendAddr(text,addr){
+  const v=String(text||''), a=String(addr||'').trim();
+  if(!a)return null;
+  if(_ecAddrs(v).some(x=>x.toLowerCase()===a.toLowerCase()))return null;
+  const base=v.replace(/[ \t]+$/,'');
+  if(!base.trim())return a;
+  // One per line is what the box asks for; if somebody has typed theirs on
+  // one line with commas or semicolons, carry on the way they started.
+  const sep=/\n/.test(base.trim())?'\n':/;/.test(base)?'; ':/,/.test(base)?', ':'\n';
+  if(/\n$/.test(base))return base+a;
+  if(/[;,]$/.test(base))return base+(sep==='\n'?'\n':' ')+a;
+  return base+sep+a;
+}
+function _ecPickAdd(which,sel){
+  const addr=sel.value; sel.value='';
+  const box=document.getElementById('ec-'+which); if(!box||!addr)return;
+  const next=_ecAppendAddr(box.value,addr);
+  if(next===null){ showToast(addr+' is already in the '+(which==='cc'?'CC':'To')+' box.'); return; }
+  box.value=next;
+  showToast('Added '+addr+'. Press Save settings to keep it.');
+}
 function _ecSettingsHtml(){
   const d=((DATA.shared&&DATA.shared.communities)||{})[_ecSel]||{};const e=d.email||{};
   const clientsHere=[];PROFILES.forEach(p=>get('clients',p.id).forEach(c=>{if((c.loc||'').trim()===_ecSel)clientsHere.push({name:c.name,vivId:c.vivId||'',csm:p});}));
@@ -7483,8 +7786,8 @@ function _ecSettingsHtml(){
       <span style="font-size:11px;color:#8C857B;">${e.updatedAt?'Settings updated '+new Date(e.updatedAt).toLocaleDateString()+(e.updatedBy?' by '+escHtml(e.updatedBy):''):''}${skipping?' · <b style="color:#92580B;">skipping this Friday</b>':''}</span>
     </div>
     <div style="display:grid;grid-template-columns:2fr 1.4fr 1.3fr;gap:8px;">
-      <div class="fg" style="margin:0;"><label class="fl">To — community leader email(s) · one per line</label><textarea class="fc" id="ec-to" rows="${Math.max(2,(e.to||[]).length)}" style="min-height:56px;resize:vertical;font-family:inherit;line-height:1.5;" placeholder="director@community.com&#10;nurse@community.com">${escHtml((e.to||[]).join('\n'))}</textarea></div>
-      <div class="fg" style="margin:0;"><label class="fl">CC (optional) · one per line</label><textarea class="fc" id="ec-cc" rows="${Math.max(2,(e.cc||[]).length)}" style="min-height:56px;resize:vertical;font-family:inherit;line-height:1.5;" placeholder="">${escHtml((e.cc||[]).join('\n'))}</textarea></div>
+      <div class="fg" style="margin:0;"><label class="fl">To — community leader email(s) · one per line</label><textarea class="fc" id="ec-to" rows="${Math.max(2,(e.to||[]).length)}" style="min-height:56px;resize:vertical;font-family:inherit;line-height:1.5;" placeholder="director@community.com&#10;nurse@community.com">${escHtml((e.to||[]).join('\n'))}</textarea><div id="ec-to-pick" style="margin-top:5px;">${_ecPickHtml('to')}</div></div>
+      <div class="fg" style="margin:0;"><label class="fl">CC (optional) · one per line</label><textarea class="fc" id="ec-cc" rows="${Math.max(2,(e.cc||[]).length)}" style="min-height:56px;resize:vertical;font-family:inherit;line-height:1.5;" placeholder="">${escHtml((e.cc||[]).join('\n'))}</textarea><div id="ec-cc-pick" style="margin-top:5px;">${_ecPickHtml('cc')}</div></div>
       <div class="fg" style="margin:0;"><label class="fl">Signed by</label><select class="fc" id="ec-csm" onchange="ecSignerChanged()">${csmOpts}</select></div>
     </div>
     <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:8px;">
@@ -7561,6 +7864,7 @@ function ecSetUntil(cid,v){
 function renderEmailCommDetail(){
   const el=document.getElementById('ec-detail');if(!el||!_ecSel)return;
   el.innerHTML=_ecSettingsHtml()+'<div id="ec-draft"></div>';
+  _ecEnsureContacts();   // fills the "Add from contacts" lists (17 Dec 2026)
   renderEmailDraft();
 }
 function _ecTA(id,val,rows,ph){return `<textarea id="${id}" class="ec-ta" rows="${rows||2}" placeholder="${escHtml(ph||'')}" oninput="_ecMarkDirty();this.style.height='auto';this.style.height=this.scrollHeight+'px'" style="width:100%;border:1px dashed transparent;border-radius:6px;background:transparent;font:inherit;font-size:13.5px;color:#3D3833;line-height:1.6;padding:2px 4px;resize:none;overflow:hidden;">${escHtml(val||'')}</textarea>`;}
@@ -8189,6 +8493,7 @@ let _csmDetailTab='overview';
 let _csmDetailMonth=new Date().toISOString().slice(0,7);
 
 function openCSMDetail(pid){
+  if(managerViewRefused())return;   // a CSM covering a manager does not open the team's detail (17 Dec 2026)
   _csmDetailPid=pid;_csmDetailTab='overview';
   const p=PROFILES.find(x=>x.id===pid);if(!p)return;
   const av=document.getElementById('mcd-avatar');
@@ -8435,7 +8740,7 @@ function searchKB(){
   const allKB=[...KB,...getCustomKB().map(e=>({...e,_custom:true}))];
   if(!q){el.innerHTML='<p style="color:#8C857B;font-size:13px;text-align:center;padding:24px;">Type a keyword to search all SOPs and best practices.</p>';return;}
   const m=allKB.filter(e=>e.title.toLowerCase().includes(q)||e.content.toLowerCase().includes(q)||(e.tags||[]).some(t=>String(t).toLowerCase().includes(q)));
-  const isMgr=!!(P?.isManager||P?.isCSC);
+  const isMgr=managerViewAllowed()&&!!(P?.isManager||P?.isCSC);   // covering a manager is not managing (17 Dec 2026)
   if(!m.length){el.innerHTML=`<div class="es"><div class="ei">🔍</div><p>No results for "${q}".</p></div>`;return;}
   el.innerHTML=m.map(e=>`<div class="kb-r">${e._custom&&isMgr?`<div style="float:right;display:flex;gap:5px;"><button class="btn btn-sm btn-o" onclick="openEditKBEntry('${e.id}')">Edit</button><button class="btn btn-sm btn-d" onclick="deleteKBEntry('${e.id}')">Delete</button></div>`:''}${e._custom?'<span style="font-size:10px;background:#F1EEE8;color:#3B72B8;padding:1px 7px;border-radius:10px;font-weight:600;margin-bottom:4px;display:inline-block;">Custom</span><br>':''}
     <h4>${hl(e.title,q)}</h4><p>${hl(e.content,q)}</p><div style="margin-top:4px;">${(e.tags||[]).map(t=>`<span class="kb-tag">${t}</span>`).join('')}</div></div>`).join('');
@@ -8455,7 +8760,7 @@ const TPLS=[
 ];
 function renderTemplates(){
   _updateAsstAdminBars();
-  const isMgr=!!(P?.isManager||P?.isCSC);
+  const isMgr=managerViewAllowed()&&!!(P?.isManager||P?.isCSC);   // covering a manager is not managing (17 Dec 2026)
   const customTpls=getCustomTpls().map(t=>({...t,_custom:true}));
   const allTpls=[...TPLS,...customTpls];
   const cats=[...new Set(allTpls.map(t=>t.cat))];
@@ -8510,7 +8815,7 @@ const SCENARIOS=[
 ];
 function renderScenarios(){
   _updateAsstAdminBars();
-  const isMgr=!!(P?.isManager||P?.isCSC);
+  const isMgr=managerViewAllowed()&&!!(P?.isManager||P?.isCSC);   // covering a manager is not managing (17 Dec 2026)
   const customScs=getCustomScenarios().map(s=>({...s,_custom:true}));
   const allScs=[...SCENARIOS,...customScs];
   document.getElementById('sc-list').innerHTML=allScs.map(s=>`<div class="sc-card">
@@ -8792,7 +9097,8 @@ function fpMarketTab(market,el){
 }
 
 function renderFillPriority(){
-  const isManager=!!(P?.isManager||P?.isCSC);
+  // Covering a manager's Hub gives the CSM view of this page (17 Dec 2026).
+  const isManager=managerViewAllowed()&&!!(P?.isManager||P?.isCSC);
 
   document.getElementById('fp-mgr-controls').style.display=isManager?'block':'none';
   document.getElementById('fp-csm-header').style.display=isManager?'none':'block';
@@ -9112,7 +9418,7 @@ async function renderKsfLive(targetId){
   const host=document.getElementById(targetId); if(!host||!P)return;
   const HUB_STATE={MA:'MA',MD:'MD',CHI:'IL'};
   const mkt=HUB_STATE[P.hub]||'ALL';
-  const team=!!(P.isManager||P.isDirector||P.isCSC);
+  const team=managerViewAllowed();   // was the profile's flags alone; a CSM covering a manager sees a caseload card (17 Dec 2026)
   const scope=(P.id==='courtney')?'ALL':mkt;
   if(!_ksfLive||Date.now()-_ksfLiveAt>15*60*1000){
     host.innerHTML='<div class="card"><div class="ct">CSM KSF</div><p style="font-size:12px;color:#8C857B;">Loading the live KSF…</p></div>';
@@ -9726,7 +10032,7 @@ function pulseDot(c){
 // profile shows Ramya's caseload even for an admin login. Only manager/CSP
 // profiles get the all-clients view + CSM filter. (Andrew hit this: his admin
 // account made every CSM's pulse page show all 253 clients.)
-function _pulseIsMgrView(){return !!(P&&(P.isManager||P.isCSC||P.isDirector));}
+function _pulseIsMgrView(){return managerViewAllowed();}   // same three flags, plus who is looking (17 Dec 2026)
 // Managers/CSPs see their MARKET'S clients, not the whole company: Courtney →
 // all MA (incl. her own + Julia's), Jada → all MD, Carrie → all Chicago,
 // Sam/Michelle → their market. Everyone else sees their own roster.
@@ -9847,15 +10153,38 @@ function openSettings(){
   document.getElementById('settings-viv-email').value=DATA.shared?.settings?.vivEmail||'';
   document.getElementById('settings-viv-key').value='';
   document.getElementById('settings-viv-key-status').textContent=vivKey()?'✓ A sync key is saved on this computer.':'No sync key saved on this computer (fine — Microsoft sign-in covers it).';
+  // After Hours handoff recipients (17 Dec 2026). Everyone can read it; a
+  // manager or administrator sign-in can change it.
+  const ah=document.getElementById('settings-ah-to');
+  if(ah){
+    const can=_ahSettingsEditable();
+    ah.value=DATA.shared?.settings?.afterHoursTo||'';
+    ah.disabled=!can;
+    const n=document.getElementById('settings-ah-note');
+    if(n)n.textContent=can?'Shared across all CSMs. Leave it empty to turn the handoff off.':'Only a manager or an administrator can change this.';
+  }
   openM('m-settings');
 }
+// Who may change where After Hours handoffs go: the person SIGNED IN must be
+// a manager or an administrator. It is the account, not the Hub on screen, so
+// a CSM covering a manager's Hub cannot change it.
+function _ahSettingsEditable(){ return typeof accountIsManager==='function'&&accountIsManager(ACCT); }
 function saveSettings(){
   if(!DATA.shared)DATA.shared={};
   if(!DATA.shared.settings)DATA.shared.settings={};
+  // After Hours handoff recipients (17 Dec 2026). Kept as the addresses found
+  // in what was typed, so a stray name or bracket cannot make a send bounce.
+  const ahEl=document.getElementById('settings-ah-to');
+  if(ahEl&&_ahSettingsEditable()){
+    const typed=String(ahEl.value||'').trim(), found=_ecAddrs(typed);
+    if(typed&&!found.length){showToast('That does not look like an email address. Nothing was saved.');return;}
+    DATA.shared.settings.afterHoursTo=found.join(', ');
+  }
   DATA.shared.settings.vivEmail=document.getElementById('settings-viv-email').value.trim();
   const k=document.getElementById('settings-viv-key').value.trim();
   if(k)localStorage.setItem(VIV_KEY_LS,k);
   queueSave();closeM('m-settings');showToast('Settings saved!');
+  try{renderAhHandoff();}catch(e){}
   if(k)vivSyncNow(true);
 }
 

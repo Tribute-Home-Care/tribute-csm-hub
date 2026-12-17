@@ -4141,3 +4141,77 @@ input.ob-cb:disabled { opacity: .5; cursor: not-allowed; }
 /* The touchpoint dialog: the note keeps the line breaks it was typed with. */
 .rd-tp-kvs { margin: 2px 0 14px; }
 .rd-tp-note p { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* ── THE TO-DO BOX, ON EVERY PAGE (ticket of 15 Dec; 17 Dec 2026) ─────────
+   "We can keep the 'to do' list box open on each page so they can add easy
+   notes for themselves." A pill beside Feedback, same shape, and a box that
+   opens above it. See the to-do dock in redesign.js.
+
+   WHERE IT SITS. On the same line as Feedback and to its left, so the two
+   together take one 38px strip along the bottom. Every page ends with at
+   least 72px of padding, so at the foot of a long table the last row's
+   buttons scroll clear of both. Stacked above Feedback it would have stood
+   96px up the right edge, which is where a table's action column is.
+
+   Below every sheet and dialog (they start at z-index 1000): finishing a
+   to-do opens V1's own sheet, and that has to land on top of this. */
+#rd-tdock { position: fixed; right: 142px; bottom: 20px; z-index: 940; }
+#rd-tdock[hidden], #rd-tdock [hidden] { display: none !important; }
+#rd-tdock-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 16px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line, #E8E4E0); background: #fff;
+  font: 500 13px/1.4 inherit; color: var(--ink, #231F20);
+  box-shadow: 0 3px 14px rgba(0,0,0,.10);
+  transition: box-shadow .15s ease, transform .15s ease;
+}
+#rd-tdock-btn:hover { box-shadow: 0 6px 20px rgba(0,0,0,.15); transform: translateY(-1px); }
+#rd-tdock-btn:focus-visible, #rd-tdock-x:focus-visible {
+  outline: 2px solid var(--accent, #FF671F); outline-offset: 2px;
+}
+.rd-tdock-n {
+  min-width: 15px; padding: 0 4px; border-radius: 999px; text-align: center;
+  background: var(--brand-pure, #FF671F); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 15px;
+}
+#rd-tdock-panel {
+  position: absolute; right: 0; bottom: calc(100% + 10px);
+  width: 320px; max-width: calc(100vw - 28px);
+  max-height: min(60vh, 460px); display: flex; flex-direction: column;
+  padding: 12px 14px 10px; border-radius: 12px;
+  background: var(--card, #FFFDFA); border: 1px solid var(--line, #E8E4E0);
+  box-shadow: 0 12px 34px rgba(0,0,0,.16);
+}
+.rd-tdock-h { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.rd-tdock-h b { font-size: 13.5px; font-weight: 600; color: var(--ink, #231F20); }
+#rd-tdock-x {
+  border: 0; background: none; cursor: pointer; font-size: 20px; line-height: 1;
+  color: var(--ink-3, #8C857B); padding: 2px 6px; border-radius: 6px;
+}
+#rd-tdock-form { display: flex; gap: 6px; margin: 0 0 8px; }
+#rd-tdock-text {
+  flex: 1; min-width: 0; padding: 7px 10px; font: inherit; font-size: 13px;
+  border: 1px solid var(--line, #E8E4E0); border-radius: 8px; background: #fff; color: var(--ink, #231F20);
+}
+#rd-tdock-text:focus { outline: 2px solid var(--accent, #FF671F); outline-offset: 1px; }
+#rd-tdock-list { overflow-y: auto; min-height: 0; margin: 0 -4px; padding: 0 4px; }
+.rd-tdock-row {
+  display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; cursor: pointer;
+  border-top: 1px solid var(--line-2, #F1EEE8); font-size: 13px; color: var(--ink, #231F20);
+}
+.rd-tdock-row:first-child { border-top: 0; }
+.rd-tdock-row input { margin: 2px 0 0; flex: none; width: 16px; height: 16px; accent-color: var(--brand-pure, #FF671F); }
+.rd-tdock-t { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.rd-tdock-t small { display: block; font-size: 11.5px; color: var(--ink-3, #8C857B); }
+.rd-tdock-none, .rd-tdock-foot, .rd-tdock-ro { margin: 0; font-size: 11.5px; color: var(--ink-3, #8C857B); line-height: 1.45; }
+.rd-tdock-none { padding: 8px 0; }
+.rd-tdock-foot { padding-top: 8px; border-top: 1px solid var(--line-2, #F1EEE8); margin-top: 6px; }
+.rd-tdock-ro { color: #92580B; margin-bottom: 8px; }
+/* The phone: Feedback moves up over the tab bar there (v2-mobile.css), and
+   two pills do not fit side by side on a narrow screen, so this one sits
+   above it with the same 44px touch target. */
+@media (max-width: 900px) {
+  #rd-tdock { right: 14px; bottom: calc(var(--m-tabbar, 56px) + var(--m-bot, 0px) + 14px + 54px); }
+  #rd-tdock-btn { min-height: 44px; }
+  #rd-tdock-text { font-size: 16px; }
+}
+@media print { #rd-tdock { display: none !important; } }

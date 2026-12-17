@@ -6488,6 +6488,164 @@
     }
   }
 
+  /* ── THE TO-DO BOX, ON EVERY PAGE ─────────────────────────────────────
+     Ticket of 15 Dec, built 17 Dec 2026: "we can keep the 'to do' list box
+     open on each page so they can add easy notes for themselves in the to do
+     list". The list lived on Home and nowhere else, so a thought that came up
+     on the Clients page meant going back to Home to write it down.
+
+     A small "To-do" button sits at the bottom right of every page, beside
+     Feedback, with the number still open. It opens a box: what is open, a
+     line to add one, a tick to finish one.
+
+     ONE LIST, NOT TWO. Nothing here stores anything. Adding calls V1's
+     addTodo, ticking opens V1's own "how did it go" sheet (openTodoFinish),
+     and the rows are read from get('todos'): the same three things the Home
+     card uses, so the two cannot disagree. V1's renderTodos announces every
+     change (the tribute:todos event), which is what redraws this.
+
+     It is the CSM's own notes. The reminders the Hub writes for them (From
+     Pulse, Success in 30, Maryland) stay on Home, where each one sits beside
+     the thing it is about.
+
+     Its own markup and its own ids. The Home card's ids (#td-text,
+     #todo-list) are single-instance and V1 writes to them by id, so a copy
+     of that card on every page would have been two elements answering to
+     one name. */
+  let _tdockOpen = false, _tdockKey = '';
+  function tdockTodos() {
+    try { return (A().fn.get('todos') || []).filter(function (t) { return t && !t.done; }); }
+    catch (e) { return []; }
+  }
+  function tdockRowsHtml(list, names) {
+    if (!list.length) return '<p class="rd-tdock-none">Nothing on your list.</p>';
+    return list.map(function (t) {
+      const meta = [];
+      if (t.clientId && names && names[t.clientId]) meta.push(names[t.clientId]);
+      if (t.due) meta.push('Due ' + fmtShort(t.due));
+      if (t.priority === 'high') meta.push('High');
+      return '<label class="rd-tdock-row"><input type="checkbox" data-tdock-done="' + esc(t.id) +
+        '" aria-label="Finish: ' + esc(t.text) + '"><span class="rd-tdock-t">' + esc(t.text) +
+        (meta.length ? '<small>' + esc(meta.join(' · ')) + '</small>' : '') + '</span></label>';
+    }).join('');
+  }
+  /* Read-only is refused HERE, before V1 is asked. set() puts the row in
+     memory and then queueSave() declines to save it, so without this the box
+     would show a to-do that a reload throws away. */
+  function tdockAdd(text) {
+    const t = String(text || '').trim();
+    if (!t) return false;
+    if (roRefuse()) return false;
+    if (typeof window.addTodo !== 'function') return false;
+    window.addTodo(t);
+    return true;
+  }
+  function tdockFinish(id) {
+    if (roRefuse()) return false;
+    if (typeof window.openTodoFinish !== 'function') return false;
+    window.openTodoFinish(String(id));
+    return true;
+  }
+  // The profile and hub pickers have no to-do list to add to.
+  function tdockAppShowing() {
+    try {
+      const app = document.getElementById('app');
+      return !!(app && A().profile && getComputedStyle(app).display !== 'none');
+    } catch (e) { return false; }
+  }
+  function tdockSet(open, quiet) {
+    const host = document.getElementById('rd-tdock');
+    if (!host) return;
+    _tdockOpen = !!open;
+    const btn = document.getElementById('rd-tdock-btn'), panel = document.getElementById('rd-tdock-panel');
+    panel.hidden = !_tdockOpen;
+    btn.setAttribute('aria-expanded', _tdockOpen ? 'true' : 'false');
+    _tdockKey = '';
+    renderTdock();
+    if (quiet) return;
+    try { (_tdockOpen ? document.getElementById('rd-tdock-text') : btn).focus(); } catch (e) {}
+  }
+  function mountTdock() {
+    if (document.getElementById('rd-tdock') || !document.body) return;
+    const host = document.createElement('div');
+    host.id = 'rd-tdock';
+    host.hidden = true;
+    host.innerHTML =
+      '<button type="button" id="rd-tdock-btn" aria-expanded="false" aria-controls="rd-tdock-panel">' +
+        'To-do<span class="rd-tdock-n" hidden></span></button>' +
+      '<div id="rd-tdock-panel" role="dialog" aria-label="Your to-do list" hidden>' +
+        '<div class="rd-tdock-h"><b>To-do</b>' +
+          '<button type="button" id="rd-tdock-x" aria-label="Close the to-do list">×</button></div>' +
+        '<form id="rd-tdock-form" autocomplete="off">' +
+          '<input type="text" id="rd-tdock-text" maxlength="300" placeholder="Add a note to yourself" aria-label="Add a to-do">' +
+          '<button type="submit" class="btn btn-p btn-sm" id="rd-tdock-add">Add</button></form>' +
+        '<p class="rd-tdock-ro" id="rd-tdock-ro" hidden>Read-only: you are viewing somebody else’s Hub. Unlock on the banner to add or finish a to-do.</p>' +
+        '<div id="rd-tdock-list"></div>' +
+        '<p class="rd-tdock-foot">Your own to-dos. Tick one to finish it. Dates, clients and the reminders the Hub writes are on Home.</p>' +
+      '</div>';
+    document.body.appendChild(host);
+    document.getElementById('rd-tdock-btn').addEventListener('click', function () { tdockSet(!_tdockOpen); });
+    document.getElementById('rd-tdock-x').addEventListener('click', function () { tdockSet(false); });
+    document.getElementById('rd-tdock-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      const inp = document.getElementById('rd-tdock-text');
+      if (tdockAdd(inp.value)) inp.value = '';
+      try { inp.focus(); } catch (e) {}
+    });
+    document.getElementById('rd-tdock-list').addEventListener('change', function (ev) {
+      const cb = ev.target;
+      if (!cb || !cb.dataset || !cb.dataset.tdockDone) return;
+      /* The tick is a request, not the fact: V1's sheet asks how it went and
+         the row leaves when that is answered. Left ticked, a cancelled sheet
+         would show a finished to-do that is still open. */
+      cb.checked = false;
+      tdockFinish(cb.dataset.tdockDone);
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape' || !_tdockOpen) return;
+      // A sheet open on top of the box takes the Escape first.
+      if (document.querySelector('.mo.open, .rd-dlg')) return;
+      tdockSet(false);
+    });
+    document.addEventListener('mousedown', function (ev) {
+      if (!_tdockOpen || !ev.target || !ev.target.closest) return;
+      if (ev.target.closest('#rd-tdock, .mo, .rd-dlg')) return;
+      tdockSet(false, true);
+    });
+    document.addEventListener('tribute:todos', function () { _tdockKey = ''; renderTdock(); });
+  }
+  function renderTdock() {
+    const host = document.getElementById('rd-tdock');
+    if (!host) return;
+    const show = tdockAppShowing();
+    if (!show) {
+      if (!host.hidden) host.hidden = true;
+      if (_tdockOpen) tdockSet(false, true);
+      return;
+    }
+    const list = tdockTodos(), ro = roActive();
+    /* Drawn only when something it shows has changed. tick() calls this on
+       every pass, and a box that rewrote itself each time would also throw
+       away the focus of whoever was tabbing through it. */
+    const key = [_tdockOpen ? 1 : 0, ro ? 1 : 0, (A().profile || {}).id || '',
+      list.map(function (t) { return t.id + '\u0001' + t.text + '\u0001' + (t.due || '') + '\u0001' + (t.clientId || ''); }).join('\u0002')].join('|');
+    if (host.hidden) host.hidden = false;
+    if (key === _tdockKey) return;
+    _tdockKey = key;
+    const n = host.querySelector('.rd-tdock-n');
+    n.textContent = list.length ? String(list.length) : '';
+    n.hidden = !list.length;
+    document.getElementById('rd-tdock-btn').setAttribute('aria-label',
+      'To-do list, ' + (list.length ? list.length + ' open' : 'nothing open'));
+    if (!_tdockOpen) return;
+    const names = {};
+    try { (A().fn.get('clients') || []).forEach(function (c) { names[c.id] = c.name; }); } catch (e) {}
+    document.getElementById('rd-tdock-list').innerHTML = tdockRowsHtml(list, names);
+    document.getElementById('rd-tdock-text').disabled = ro;
+    document.getElementById('rd-tdock-add').disabled = ro;
+    document.getElementById('rd-tdock-ro').hidden = !ro;
+  }
+
   /* ── CASELOAD HEALTH, IN THE LAYER ────────────────────────────────────
      Courtney questioned four numbers in this card and all four were fair.
 
@@ -8191,7 +8349,9 @@
     ['ecSkipWeek',     'skip a week'],
     ['setMdCadence',   'change a Maryland cadence'],
     ['setFillRank',    'reorder fill priority'],
-    ['d30Ack',         'clear a Day 30 result']
+    ['d30Ack',         'clear a Day 30 result'],
+    // 17 Dec 2026: an After Hours handoff is an email from your own mailbox.
+    ['ahSend',         'send an After Hours handoff']
   ];
   /* THE LAYER'S OWN WRITE CONTROLS. RO_SAVE selects [onclick^="name"],
      which is how V1 binds everything and how v2-onboarding binds the Day 30
@@ -8623,9 +8783,14 @@
           function () { openClient(c.id); }, 'person',
           clientHaystack(c) + ' ' + (c.vivNum || ''));
       };
-      if (p.isManager) {
+      /* A CSM covering a manager's Hub searches as a CSM (17 Dec 2026): the
+         manager's own clients, not every client in the company, and no
+         People rows. V1 owns the question (managerViewAllowed); where it is
+         not there to ask, this behaves as it always has. */
+      const mgrView = typeof window.managerViewAllowed === 'function' ? !!window.managerViewAllowed() : true;
+      if (p.isManager && mgrView) {
         (app.profiles || []).forEach(function (pr) { (((app.data.profiles || {})[pr.id] || {}).clients || []).forEach(pushClient); });
-      } else if (p.isCSC || p.isDirector) {
+      } else if ((p.isCSC || p.isDirector) && mgrView) {
         const hub = app.selectedHub || (Array.isArray(p.hub) ? p.hub[0] : p.hub);
         (app.profiles || []).filter(function (pr) { return Array.isArray(pr.hub) ? pr.hub.indexOf(hub) > -1 : pr.hub === hub; })
           .forEach(function (pr) { (((app.data.profiles || {})[pr.id] || {}).clients || []).forEach(pushClient); });
@@ -8684,12 +8849,12 @@
       Object.keys(comms).forEach(function (n) {
         const cm = comms[n] || {};
         const multi = Array.isArray(p.hub) && p.hub.length > 1;
-        if (!p.isManager && !multi && cm.market && p.market && cm.market !== p.market) return;
+        if (!(p.isManager && mgrView) && !multi && cm.market && p.market && cm.market !== p.market) return;
         add('Communities', n, cm.market || '', function () {
           if (typeof window.selectCommunity === 'function') selectCommunity(n);
         }, 'community');
       });
-      if (p.isManager) (app.profiles || []).forEach(function (pr) {
+      if (p.isManager && mgrView) (app.profiles || []).forEach(function (pr) {
         add('People', pr.name, pr.role, function () { if (typeof window.openCSMDetail === 'function') openCSMDetail(pr.id); }, 'person');
       });
       if (typeof window.getCustomKB === 'function') {
@@ -9144,6 +9309,7 @@
       mountTop();
       installTracker();
       installTodos();
+      mountTdock(); renderTdock();     // the to-do box on every page (17 Dec 2026)
       installCaseload();
       if (window.TributeWorkflows) window.TributeWorkflows.install();
       restructureHome();
@@ -9297,7 +9463,7 @@
         if (!tgt || !tgt.closest) continue;
         // #rd-today is the Today's list. tick() renders it, so watching it
         // means the renderer wakes itself. See renderToday's content key.
-        if (tgt.closest('#rd-pal, #rd-top, #proto-bar, .rd-dlg, .rd-cw-rail, #rd-views, #rd-today')) continue;
+        if (tgt.closest('#rd-pal, #rd-top, #proto-bar, .rd-dlg, .rd-cw-rail, #rd-views, #rd-today, #rd-tdock')) continue;
         relevant = true;
         // Record the subtree so the icon pass can be scoped to it.
         _dirty.add(tgt.nodeType === 1 ? tgt : tgt.parentElement);
