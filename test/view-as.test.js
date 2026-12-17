@@ -66,14 +66,18 @@ for (const [label, SRC] of [['V1', V1], ['V2', V2]]) {
   // the first thing anyone would do is take the lock out. An admin fixing
   // somebody's data is a real job; doing it invisibly was the part that was
   // wrong, so the banner stays up and turns red while writing is on.
-  ok(label + ': only an administrator can unlock writing',
-     /if\(!_acctIsAdmin\(\)\)\{ showToast\('Only an administrator can write/.test(SRC));
+  // 17 Dec 2026: a CSM covering a colleague in their own market can unlock too
+  // (test/cover-a-colleague.test.js holds who that is). Everyone else is
+  // still refused.
+  ok(label + ': only an administrator, or a CSM covering that colleague, can unlock writing',
+     /if\(!_acctIsAdmin\(\)&&!covering\)\{ showToast\('Only an administrator can write/.test(SRC) &&
+     /const covering=!!\(P&&canCover\(P\.id\)\);/.test(SRC));
   ok(label + ': unlocking says what it now means',
      /showToast\('Writing as '\+P\.name\+'\. Every record will also carry your name\.'\)/.test(SRC));
   ok(label + ': the banner stays up while writing is unlocked',
      /el\.className=_viewAsUnlocked\?'vab writing':'vab';/.test(SRC));
   ok(label + ': ...and the button is gone once it is',
-     /\(\(!_viewAsUnlocked&&_acctIsAdmin\(\)\)/.test(SRC));
+     /\(\(!_viewAsUnlocked&&\(_acctIsAdmin\(\)\|\|canCover\(P\.id\)\)\)/.test(SRC));
 
   // ── who actually did it ────────────────────────────────────────────────
   ok(label + ': a write carries the signed-in person when it is not their Hub',

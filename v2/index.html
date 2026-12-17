@@ -8,7 +8,7 @@
 <meta http-equiv="Expires" content="0">
 <title>Tribute CSM Hub</title>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
-<script src="../entra-auth.js?v=2026-12-17T16:07"></script>
+<script src="../entra-auth.js?v=2026-12-17T16:30"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23FF5A1F'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -325,10 +325,10 @@ mark{background:#F8EEDB;color:inherit;border-radius:2px;padding:0 1px;}
   <div style="margin-bottom:28px;text-align:center;">
     <div style="font-size:24px;margin-bottom:6px;" id="profile-hub-emoji">🏠</div>
     <h1 style="font-size:22px;font-weight:800;color:var(--navy);margin-bottom:4px;" id="profile-hub-title">Tribute CSM Hub</h1>
-    <p style="color:#8C857B;">Who are you?</p>
+    <p style="color:#8C857B;max-width:420px;" id="profile-hub-sub">Who are you?</p>
   </div>
   <div class="profile-grid" id="profile-grid"></div>
-  <p style="margin-top:18px;font-size:11.5px;color:#8C857B;cursor:pointer;" onclick="showHubScreen()">↩ Back to hubs</p>
+  <p style="margin-top:18px;font-size:11.5px;color:#8C857B;cursor:pointer;" id="profile-back" onclick="showHubScreen()">↩ Back to hubs</p>
 </div>
 
 <!-- NO PROFILE FOR THIS MICROSOFT ACCOUNT -->
@@ -2069,6 +2069,9 @@ function selectHub(hub){
 }
 function showProfileScreen(){
   _hideScreens('screen-profile');
+  // The cover picker borrows this screen and rewords it; put it back.
+  (function(){const s=document.getElementById('profile-hub-sub');if(s)s.textContent='Who are you?';
+    const b=document.getElementById('profile-back');if(b){b.textContent='\u21A9 Back to hubs';b.onclick=()=>showHubScreen();}})();
   // Update profile screen header
   const meta=HUB_META[selectedHub]||{emoji:'🏠',label:'Tribute CSM Hub'};
   const emojiEl=document.getElementById('profile-hub-emoji');const titleEl=document.getElementById('profile-hub-title');
@@ -2089,7 +2092,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-17T16:08';
+const HUB_BUILD='2026-12-17T16:31';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
@@ -2260,9 +2263,50 @@ function actorName(){ return (ACCT&&(ACCT.name||ACCT.username))||''; }
 // Stamped on a write when the person signed in is not the profile it lands in.
 function actorStamp(){ return isViewingAs() ? { byAccount: actorName() } : {}; }
 function _acctIsAdmin(){ return _viewerIsAdmin; }
+/* COVERING A COLLEAGUE (CSM meeting, 17 Dec 2026). Kristen, for Jada and the
+   Maryland team, with Julia and Emily agreeing: "if she's out, I'd take a call
+   and could just still go into her hub and make updates as needed... it would
+   be signed by me." Until now a CSM's sign-in opened their own Hub and nothing
+   else, so covering meant the absent CSM prepping everything by hand first.
+
+   A CSM can now open the Hub of any other CSM who shares a market with them,
+   from "Switch profile". It opens read-only like every view-as; one click on
+   the banner turns writing on, and everything saved while covering carries
+   the name of the person who really did it.
+
+   CSMs ONLY, AND ONLY CSMs' HUBS. Directors, the Client Solutions Partners and
+   the Scheduling Partner who has LTC alone are not offered this and cannot be
+   opened this way: their profiles carry different scopes, and the ask was for
+   CSMs covering CSMs. Managers and admins already have the full picker. */
+function _hubsOf(p){ return p?(Array.isArray(p.hub)?p.hub:[p.hub]):[]; }
+function _isCsmRole(p){ return !!p&&/\bCSM\b/.test(p.role||''); }
+function colleagueProfiles(){
+  if(!ACCT||accountIsManager(ACCT))return [];
+  const own=ownProfileId(), me=PROFILES.find(p=>p.id===own);
+  if(!_isCsmRole(me))return [];
+  const mine=_hubsOf(me);
+  return PROFILES.filter(p=>p.id!==me.id&&_isCsmRole(p)&&_hubsOf(p).some(h=>mine.includes(h)));
+}
+function canCover(id){ return colleagueProfiles().some(p=>p.id===id); }
+// Anything saved inside a colleague's Hub is marked with who really saved it.
+// Done where every profile write passes, so it does not depend on each form
+// remembering to add a name: a record that is new or changed gets the stamp,
+// one that was only carried along does not.
+function _stampCovered(prev,next){
+  const who=actorName();
+  if(!who||!Array.isArray(next))return next;
+  const old={}; (Array.isArray(prev)?prev:[]).forEach(r=>{ if(r&&typeof r==='object'&&r.id!=null)old[r.id]=JSON.stringify(r); });
+  const at=new Date().toISOString();
+  return next.map(r=>{
+    if(!r||typeof r!=='object'||r.id==null)return r;
+    if(old[r.id]===JSON.stringify(r))return r;
+    return Object.assign({},r,{byAccount:who,byAccountAt:at});
+  });
+}
 function writesBlocked(){ return isViewingAs() && !_viewAsUnlocked; }
 function unlockViewAs(){
-  if(!_acctIsAdmin()){ showToast('Only an administrator can write inside somebody else\u2019s Hub.'); return; }
+  const covering=!!(P&&canCover(P.id));
+  if(!_acctIsAdmin()&&!covering){ showToast('Only an administrator can write inside somebody else\u2019s Hub.'); return; }
   _viewAsUnlocked=true; renderViewAsBanner();
   showToast('Writing as '+P.name+'. Every record will also carry your name.');
 }
@@ -2296,10 +2340,11 @@ function renderViewAsBanner(){
     (_viewAsUnlocked
       ? 'Writing is <b>on</b>: anything you save is recorded under '+escHtml(P.name)+
         ' and also carries your name.'
-      : 'Read-only \u2014 nothing you do here is saved.')+'</span>'+
-    ((!_viewAsUnlocked&&_acctIsAdmin())
-      ? '<button class="btn btn-sm btn-o" onclick="unlockViewAs()">Write as '+escHtml(P.name.split(' ')[0])+'</button>'
-      : '');
+      : 'Read-only \u2014 nothing you do here is saved'+(canCover(P.id)?' until you turn writing on.':'.'))+'</span>'+
+    ((!_viewAsUnlocked&&(_acctIsAdmin()||canCover(P.id)))
+      ? '<button class="btn btn-sm btn-o" onclick="unlockViewAs()">'+(canCover(P.id)&&!_acctIsAdmin()?'Make updates for ':'Write as ')+escHtml(P.name.split(' ')[0])+'</button>'
+      : '')+
+    (canCover(P.id)?'<button class="btn btn-sm btn-o" style="margin-left:6px;" onclick="routeAfterConnect()">Back to my Hub</button>':'');
 }
 
 function accountIsManager(acct){
@@ -2329,7 +2374,7 @@ async function routeAfterConnect(){
 // ═══════════════════════ DATA ACCESSORS ═══════════════════════
 function get(key,pid){try{return JSON.parse(JSON.stringify(DATA.profiles?.[pid||P?.id]?.[key]||[]));}catch{return[];}}
 function getStr(key,pid){return DATA.profiles?.[pid||P?.id]?.[key]||'';}
-function set(key,val){if(!DATA.profiles[P.id])DATA.profiles[P.id]={};DATA.profiles[P.id][key]=val;queueSave();}
+function set(key,val){if(!DATA.profiles[P.id])DATA.profiles[P.id]={};if(typeof isViewingAs==='function'&&isViewingAs())val=_stampCovered(DATA.profiles[P.id][key],val);DATA.profiles[P.id][key]=val;queueSave();}
 function setStr(key,val){if(!DATA.profiles[P.id])DATA.profiles[P.id]={};DATA.profiles[P.id][key]=val;queueSave();}
 
 // ═══════════════════════ PROFILE SELECT ═══════════════════════
@@ -2344,6 +2389,15 @@ async function hashPwd(pwd){
 
 function selectProfile(id){
   const profile=PROFILES.find(p=>p.id===id);if(!profile)return;
+  // A CSM covering a colleague: straight in, in a market the two share. This
+  // comes before the manager password, which is a fallback for when nobody is
+  // signed in and would otherwise stop Kristen opening Jada's Hub.
+  if(canCover(id)){
+    const me=PROFILES.find(p=>p.id===ownProfileId());
+    selectedHub=_hubsOf(profile).find(h=>_hubsOf(me).includes(h))||_hubsOf(profile)[0];
+    launchProfile(id);return;
+  }
+  if(!accountIsManager(ACCT)&&id===ownProfileId()){routeAfterConnect();return;}
   if(profile.isManager){
     // Identity-verified managers/admins walk straight in — the password
     // gate only remains as a fallback when no Microsoft account is present.
@@ -2507,7 +2561,25 @@ function changePwd(){
   openM('m-pwd');setTimeout(()=>document.getElementById('pwd-input').focus(),100);
 }
 
-function switchProfile(){P=null;selectedHub=null;activeMarket=null;juliaMarketFilter='all';localStorage.removeItem('lastProfile');routeAfterConnect();}
+function switchProfile(){
+  const cover=colleagueProfiles();
+  P=null;selectedHub=null;activeMarket=null;juliaMarketFilter='all';localStorage.removeItem('lastProfile');
+  if(cover.length){showCoverScreen(cover);return;}
+  routeAfterConnect();
+}
+// The picker a CSM gets from "Switch profile": their own Hub, and the CSMs
+// they share a market with.
+function showCoverScreen(cover){
+  _hideScreens('screen-profile');
+  const me=PROFILES.find(p=>p.id===ownProfileId());
+  const set=(id,t)=>{const e=document.getElementById(id);if(e)e.textContent=t;};
+  set('profile-hub-emoji','\uD83E\uDD1D'); set('profile-hub-title','Whose Hub?');
+  set('profile-hub-sub','Open a colleague\u2019s Hub to cover for them. It opens read-only, and anything you save there carries your name.');
+  const back=document.getElementById('profile-back');
+  if(back){back.textContent='\u21A9 Back to my Hub';back.onclick=()=>routeAfterConnect();}
+  const card=(p,sub)=>`<div class="pc" onclick="selectProfile('${p.id}')"><div class="pav" style="background:${p.color};">${p.initials}</div><div class="pname">${p.name}</div><div class="prole">${sub}</div></div>`;
+  document.getElementById('profile-grid').innerHTML=(me?card(me,'Your own Hub'):'')+cover.map(p=>card(p,p.role)).join('');
+}
 
 function setJuliaFilter(market, btn){
   juliaMarketFilter=market;
