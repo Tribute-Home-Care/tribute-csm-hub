@@ -13,7 +13,7 @@ let n = 0; const ok = (t, f) => { f(); n++; console.log('  ✓ ' + t); };
 function world(signedIn, open, opts) {
   opts = opts || {};
   const toasts = [];
-  const env = { ACCT: signedIn === undefined ? null : { name: opts.acctName || 'Pat Signedin', username: 'x@tributehomecare.com' },
+  const env = { ACCT: signedIn === undefined ? null : { name: opts.acctName || 'Pat Signedin', username: 'x@example.org' },
     _viewerIsAdmin: !!opts.admin, showToast: m => toasts.push(m), renderViewAsBanner() {}, escHtml: s => s };
   const body = profiles + `
     let P=${open ? `PROFILES.find(p=>p.id===${JSON.stringify(open)})` : 'null'};
@@ -87,5 +87,15 @@ ok('Switch profile gives a CSM the cover picker, and picking a colleague skips t
 ok('opening the Hub still starts in your own: nothing remembers the colleague', () => {
   const r = cut('async function routeAfterConnect(){', '// ═══════════════════════ DATA ACCESSORS');
   assert(/MY_PROFILE_ID=p\.id;/.test(r) && /launchProfile\(p\.id\);/.test(r) && !/lastProfile/.test(r));
+});
+ok('LTC approvals, sends and caregiver texts made while covering are signed by the person signed in', () => {
+  const w = cut('function whoIsActing(){', '\n');
+  assert(w.includes("(isViewingAs()&&actorName())||(P&&P.name)||'unknown'"));
+  assert.strictEqual((src.match(/by:whoIsActing\(\)/g) || []).length, 3);
+  assert(!/week:j\.week\.start, by:\(P&&P\.name\)/.test(src));
+});
+ok('emails leave from the mailbox of whoever is signed in, never the Hub owner\'s', () => {
+  assert(src.includes("graph.microsoft.com/v1.0/me/sendMail") && !/users\/'\+[^)]*P\.[a-z]+[^)]*\/sendMail/.test(src));
+  assert(/const me=\(acct&&acct\.username\)\|\|'';[\s\S]{0,900}byEmail:me/.test(src));
 });
 console.log(n + ' passed');

@@ -30,7 +30,7 @@
   })();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
-<script src="./entra-auth.js?v=2026-12-17T16:30"></script>
+<script src="./entra-auth.js?v=2026-12-17T16:33"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23FF5A1F'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2103,7 +2103,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-17T16:30';
+const HUB_BUILD='2026-12-17T16:33';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
@@ -2299,6 +2299,11 @@ function colleagueProfiles(){
   return PROFILES.filter(p=>p.id!==me.id&&_isCsmRole(p)&&_hubsOf(p).some(h=>mine.includes(h)));
 }
 function canCover(id){ return colleagueProfiles().some(p=>p.id===id); }
+// The name that goes on something that leaves the Hub or is shown to others:
+// an LTC approval, the "Thank you," line of an LTC cover email, a text to a
+// caregiver. Inside a colleague's Hub that is the person signed in, not the
+// Hub's owner: the email leaves from their mailbox, so it is signed by them.
+function whoIsActing(){ return (isViewingAs()&&actorName())||(P&&P.name)||'unknown'; }
 // Anything saved inside a colleague's Hub is marked with who really saved it.
 // Done where every profile write passes, so it does not depend on each form
 // remembering to add a name: a record that is new or changed gets the stamp,
@@ -3106,7 +3111,7 @@ function renderLtcDetail(){
 async function ltcAct(action){
   const r=(_ltcData?.rows||[]).find(x=>x.id===_ltcSel);
   if(!r||_ltcBusy)return;
-  const body={id:r.id,week:_ltcData.week.start,action,by:(P&&P.name)||'unknown'};
+  const body={id:r.id,week:_ltcData.week.start,action,by:whoIsActing()};
   if(action==='confirm'){
     const c=prompt('Confirmation or reference number from '+r.insurer+':','');
     if(c===null)return;
@@ -3253,7 +3258,7 @@ async function ltcSend(btn,mode){
   btn.disabled=true; btn.textContent=mode==='test'?'Sending test\u2026':'Sending\u2026';
   try{
     const r=await fetch(VIV_PROXY+'?endpoint=ltc_send',{method:'POST',headers:await dataHeaders(true),
-      body:JSON.stringify({ id:j.id, week:j.week.start, by:(P&&P.name)||'unknown',
+      body:JSON.stringify({ id:j.id, week:j.week.start, by:whoIsActing(),
         byEmail:me, mode, testTo:me })});
     const out=await r.json();
     if(!r.ok||out.error)throw new Error(out.error||('HTTP '+r.status));
@@ -3374,7 +3379,7 @@ async function ltcSendNudge(i,btn){
   try{
     const res=await fetch(VIV_PROXY+'?endpoint=ltc_nudge',{method:'POST',headers:await dataHeaders(true),
       body:JSON.stringify({ id:j.id, week:j.week.start, caregiver:c.caregiver,
-        message:msg, by:(P&&P.name)||'unknown' })});
+        message:msg, by:whoIsActing() })});
     const out=await res.json();
     if(!res.ok||out.error)throw new Error(out.error||('HTTP '+res.status));
     btn.textContent='Sent ✓';
