@@ -27,7 +27,9 @@ ok('the shipped copy and the build source agree',
    SRC === fs.readFileSync(path.join(process.env.HOME, 'tribute-csm-hub-redesign/prototype/redesign.js'), 'utf8'));
 
 /* ── it is the layer's card now ───────────────────────────────────────── */
-ok('the layer draws it', /function renderCaseloadHealth\(\)/.test(CODE) && /function caseloadHealth\(\)/.test(CODE));
+/* It takes a target since 17 Dec 2026; left out, it is V1's own element. */
+ok('the layer draws it', /function renderCaseloadHealth\(target\)/.test(CODE) && /function caseloadHealth\(\)/.test(CODE) &&
+   /const el = target \|\| \$\('#home-caseload'\);/.test(CODE));
 /* V1 owns the element and repaints it on every updateHome, so the layer takes
    the function rather than racing it. Same pattern as the tracker and to-dos. */
 ok('...by taking V1\'s function, not by racing its repaint',
@@ -129,10 +131,18 @@ ok('...and the fraction belongs to compliance, as its own sub-line',
 ok('...so neither is a loose note under the pills any more',
    !/notes\.push\('Visits logged this month counts visit records/.test(CODE));
 
-/* ── 4. still manager information ─────────────────────────────────────── */
-ok('it is still the folding section, closed on arrival',
-   /sCase\.classList\.add\('rd-sec-fold'\);/.test(CODE) &&
-   /\.rd-sec-fold:not\(\[data-open\]\) > \*:not\(\.rd-sec-h\) \{ display: none; \}/.test(CSS));
+/* ── 4. no longer folded away on Home ─────────────────────────────────── */
+/* REVERSED ON 17 Dec 2026. "Caseload health is manager information" put it
+   in Home's rail as one closed line. The ticket of 15 Dec asks for the
+   opposite: "pull this caseload health box into the Clients page and have it
+   live at the top of the page." So it is not a folding section any more and
+   it is not in Home's rail. The fold's stylesheet rules are left in place,
+   harmless with nothing to apply to. courtney-dec15-batch2.test.js covers
+   where it went. */
+ok('it is no longer a folding section, and no longer in Home\'s rail',
+   !/sCase\.classList\.add\('rd-sec-fold'\);/.test(CODE) &&
+   !/rail\.appendChild\(sCase\)/.test(CODE) &&
+   /placeCaseload\(sCase\);/.test(CODE));
 /* The two-column grid had higher specificity AND !important, so the stat
    cards rendered straight through the closed state. */
 ok('...and the open-state grid cannot show through the closed state',

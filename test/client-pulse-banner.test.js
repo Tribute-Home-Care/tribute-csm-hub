@@ -43,7 +43,11 @@ function lift(decl) {
    that the banner asks it and obeys the answer. Where it routes to is
    roles-and-escalation.test.js's job. */
 let escalateArg = null, escalateAnswer = null;
+/* pulseChangedNote (17 Dec 2026) is stood in as "nothing changed": this file
+   is about the banner for a live sort. The stale case, with the real
+   function, is in courtney-dec15-batch2.test.js. */
 const env = new Function('esc', 'pulseHeadline', 'PULSE_ACK_LABEL', 'escalateTo',
+  'const pulseChangedNote = () => "";' +
   lift('const ACK_WORDS =') + ';' + lift('function ackLabel(state)') + ';' +
   lift('function wsPulseBanner(c, pp)') + ';return {ackLabel, wsPulseBanner};')(
   s => String(s == null ? '' : s), h => '<p>' + String(h) + '</p>', undefined,

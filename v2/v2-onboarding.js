@@ -351,6 +351,17 @@ function _obOffFor(c){
   // Until the Hub reads that form, an end date on the record is the signal.
   const end=c.endDate||c.vivDischarged||'';
   if(!end)return null;
+  /* A CLIENT WHO CAME BACK IS NOT LEAVING (ticket of 15 Dec; 17 Dec 2026):
+     "I am not sure why these clients are in off boarding. They are all
+     active - maybe they are pulling from previous d/c records and have
+     restarted care?" Exactly that. Viv keeps the old discharge date on the
+     record after a restart, and this asked only whether a date existed.
+
+     So an ACTIVE client whose end date has already passed is not listed.
+     An active client with an end date still ahead is a planned discharge,
+     which is the case this list exists for, and stays. Today counts as
+     ahead: the last day of service is still a day of service. */
+  if(String(c.vivStatus||'').toLowerCase()==='active'&&String(end).slice(0,10)<_obToday())return null;
   const done=_obMap(c.id);
   const n=OFF_CHECKLIST.filter(i=>done['off:'+i.id]).length;
   return {end,done:n,total:OFF_CHECKLIST.length,type:c.endType||'',finished:n===OFF_CHECKLIST.length};
@@ -476,11 +487,20 @@ function renderObBoard(){
     const open=`openObClient('${r.c.id}')`;
     if(shapeOf(r)==='off'){
       const t=(OFF_TYPES.find(x=>x.id===r.off.type)||{}).label||'Type not recorded';
-      return `<button type="button" class="obb-r${r.off.finished?'':' live'}" onclick="${open}">
+      /* THE ROW OPENS ITS CHECKLIST (ticket of 15 Dec; 17 Dec 2026): "there
+         is no checklist for offboarding here." The row used to open the
+         client page, which has no offboarding checklist on it either, so
+         the "n of 9" in the last column counted ticks nobody could make.
+         It now unfolds the nine items under the row, and the client page is
+         one button away inside it. See obOffChecklistHtml. */
+      const isOpen=_obOffOpen===r.c.id;
+      return `<button type="button" class="obb-r${r.off.finished?'':' live'}${isOpen?' open':''}"
+        aria-expanded="${isOpen?'true':'false'}" onclick="toggleObOff('${r.c.id}')">
         <span class="obb-n">${escHtml(r.c.name)}</span>
         <span class="obb-w">${escHtml(t)}</span>
         <span class="obb-d">Final ${escHtml(new Date(r.off.end+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}))}</span>
-        <span class="obb-p">${r.off.done} of ${r.off.total}</span></button>`;
+        <span class="obb-p">${r.off.done} of ${r.off.total}</span></button>`+
+        (isOpen?`<div class="ob-off">${obOffChecklistHtml(r.c.id)}</div>`:'');
     }
     if(shapeOf(r)==='s30'){
       const st=r.k?r.k.state:'ontrack';
@@ -540,6 +560,118 @@ function s30DayLabel(daysIn, win){
 }
 const S30_STATE_LABEL={ontrack:'On Track',watch:'Watch',atrisk:'At Risk',done:'Complete',
                        notstarted:'Not started'};
+/* ── THE OFFBOARDING CHECKLIST (17 Dec 2026) ─────────────────────────────
+   OFF_CHECKLIST has held her nine close-out steps since Part 2 was written,
+   and _obOffFor has counted ticks against it, but nothing ever drew it:
+   renderObChecklist and toggleObTask read OB_CHECKLIST only.
+
+   SAME ROW, SAME STORE. The row is the onboarding row: checkbox, the task
+   and its hint, owner, when it is due, initials and the date ticked. A tick
+   is a row in the same per-CSM s60_ob store, under the id "off:" + item id,
+   which is exactly what the board's "n of 9" already reads, so the counter
+   and the ticks cannot disagree.
+
+   WHAT IS DELIBERATELY SIMPLER THAN ONBOARDING:
+     - No proof dialog. That dialog asks who you spoke to and writes an
+       "Onboarding step completed" task to the client, which is the wrong
+       sentence for a discharge. A tick records who and when.
+     - No due DATES, only her wording ("Same day", "Within 24 hrs of the
+       final visit"). obDueFor refuses to guess a date it cannot anchor, and
+       nothing here turns red on a guess.
+     - The fifth column is left empty. On onboarding it says what the Hub
+       does on its own (AUTO, EMAIL); nothing here is ticked from Viv yet,
+       and a tooltip promising that would be untrue.
+
+   TWO OF HER RULES ARE KEPT, because the text on the page already promises
+   them: the last step, Discharged, waits for the other eight, and a
+   Tribute-initiated discharge stays locked until a manager has approved it.
+
+   A draft is offered where she wrote one. It opens for the sender to edit
+   and send; nothing sends from here, and opening it does not tick the row. */
+let _obOffOpen=null;
+function toggleObOff(cid){ _obOffOpen=(_obOffOpen===cid)?null:cid; renderObBoard(); }
+function _obOffLocked(c){ return String((c&&c.endType)||'')==='tribute'&&!obApprovalFor(c.id); }
+function obOffChecklistHtml(cid){
+  const c=(get('clients')||[]).find(x=>x.id===cid)||{id:cid};
+  const done=_obMap(cid);
+  const total=OFF_CHECKLIST.length;
+  const ticked=OFF_CHECKLIST.filter(i=>done['off:'+i.id]).length;
+  const pct=total?Math.round(ticked/total*100):0;
+  const locked=_obOffLocked(c);
+  const restDone=OFF_CHECKLIST.filter(i=>!i.lastStep).every(i=>done['off:'+i.id]);
+  return `<div class="ob-head">
+      <div class="ob-sum">${ticked} of ${total} done</div>
+      <div class="ob-prog"><i style="width:${pct}%"></i></div>
+      <button type="button" class="btn btn-sm btn-o" onclick="openObClient('${cid}')">Open client page</button>
+    </div>`+
+    (locked?`<div class="ob-h ob-block" style="margin:0 0 6px;">Locked until a manager approves this discharge.</div>`:'')+
+    OFF_CHECKLIST.map(i=>{
+      const d=done['off:'+i.id];
+      const due=obDueFor(c,i);
+      const waiting=!d&&!locked&&i.lastStep&&!restDone;
+      const blocked=!d&&(locked||waiting);
+      return `<div class="ob-row${d?' done':''}${blocked?' blocked':''}">
+      <input type="checkbox" class="ob-cb" ${d?'checked':''} ${blocked?'disabled':''}
+        onchange="toggleObOffTask('${cid}','${i.id}')"
+        title="${locked?'Waiting on manager approval':waiting?'Waiting on the steps above':'Tick when it is done'}">
+      <div class="ob-t">
+        <div class="ob-l">${escHtml(i.label)}</div>
+        ${i.hint?`<div class="ob-h">${escHtml(i.hint)}</div>`:''}
+        ${waiting?`<div class="ob-h ob-block">Waiting on the steps above</div>`:''}
+        ${i.draft&&!d?`<button type="button" class="ob-off-draft" onclick="openObOffDraft('${cid}','${i.id}')">Open the draft</button>`:''}
+      </div>
+      <span class="ob-own">${escHtml(i.owner||'')}</span>
+      <span class="ob-hub"></span>
+      <span class="ob-due">${escHtml(due.text||'')}</span>
+      <input type="text" class="ob-by" value="${escHtml((d&&d.by)||'')}" placeholder="initials" maxlength="6"
+        onchange="setObBy('${cid}','off:${i.id}',this.value)">
+      <span class="ob-at">${d&&d.at?new Date(d.at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):''}</span>
+    </div>`;
+    }).join('');
+}
+/* Tick or untick. Refused outright in a read-only view of somebody else's
+   Hub, before anything in memory is touched, and the board is redrawn so the
+   box goes back to what is actually saved. set() and queueSave() would have
+   refused the SAVE anyway; this stops the screen from showing a tick that
+   was never kept. The array is copied first for the same reason. */
+function toggleObOffTask(cid,id){
+  if(typeof writesBlocked==='function'&&writesBlocked()){
+    try{ if(typeof _viewAsRefuse==='function')_viewAsRefuse(); }catch(e){}
+    renderObBoard(); return;
+  }
+  const item=OFF_CHECKLIST.find(x=>x.id===id);
+  if(!item){ renderObBoard(); return; }
+  const key='off:'+id;
+  const rows=(get('s60_ob')||[]).slice();
+  const at=rows.findIndex(r=>r.clientId===cid&&r.id===key);
+  if(at>-1){ rows.splice(at,1); set('s60_ob',rows); renderObBoard(); return; }
+  const c=(get('clients')||[]).find(x=>x.id===cid)||{id:cid};
+  if(_obOffLocked(c)){
+    showToast('This checklist is locked until a manager approves the discharge.');
+    renderObBoard(); return;
+  }
+  if(item.lastStep&&!OFF_CHECKLIST.filter(x=>!x.lastStep)
+       .every(x=>rows.some(r=>r.clientId===cid&&r.id==='off:'+x.id))){
+    showToast('That step is the last one. Finish the others first.');
+    renderObBoard(); return;
+  }
+  rows.push({clientId:cid,id:key,by:_initialsOf((P&&P.name)||''),at:new Date().toISOString()});
+  set('s60_ob',rows);
+  /* The ninth tick moves the client to Completed, so the list they were
+     just working in would close under them with no word. */
+  if(OFF_CHECKLIST.every(x=>rows.some(r=>r.clientId===cid&&r.id==='off:'+x.id)))
+    showToast('All 9 done. This client has moved to Completed.');
+  renderObBoard();
+}
+function openObOffDraft(cid,id){
+  const item=OFF_CHECKLIST.find(x=>x.id===id)||{};
+  const d=draftById(item.draft);
+  if(!d)return;
+  const c=(get('clients')||[]).find(x=>x.id===cid)||{};
+  if((d.locked||_obOffLocked(c))&&!obApprovalFor(cid)){
+    showToast('This draft is locked until a manager approves the discharge.'); return; }
+  openDraftFor(d,c);
+}
 function _obBar(d,t){
   const pct=t?Math.round(d/t*100):0;
   return `<span class="obb-ph"><span class="obb-bar"><i style="width:${pct}%"></i></span>`+

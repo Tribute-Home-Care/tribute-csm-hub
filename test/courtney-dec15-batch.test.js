@@ -245,6 +245,9 @@ const TODAY_WORLD = () => world(
     const vivStatusLabel = (s) => s;
     const pulseFor = (c) => c.pulse ? { headline: 'A fall on the stairs', level: c.pulse } : null;
     const pulseLevel = (c) => c.pulse || '';
+    /* Added with the second batch (17 Dec 2026): a Pulse row now carries the
+       "changed since it was sorted" sentence. Nothing here is sorted. */
+    const pulseChangedNote = () => '';
     const pulseLabel = () => ({ label: 'Safety' }), pulseOwner = () => '', pulseTell = () => '', pulseFirst = (h) => h;
     const shortStep = (s) => s, s30Open = () => 0, s30Risk = () => null, s60Win = () => 30, s30Day = () => '';
     const escalateFirst = () => '', rowAckFor = () => null;

@@ -8,7 +8,7 @@
 <meta http-equiv="Expires" content="0">
 <title>Tribute CSM Hub</title>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
-<script src="../entra-auth.js?v=2026-12-17T17:05"></script>
+<script src="../entra-auth.js?v=2026-12-17T17:21"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23FF5A1F'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2092,7 +2092,7 @@ function showProfileScreen(){
 // and be missing whole pages (2026-08-28: Julia's sidebar had no Email
 // Community). version.json is fetched with no-store on every load; if it
 // names a newer build we reload once (sessionStorage guard stops any loop).
-const HUB_BUILD='2026-12-17T17:06';
+const HUB_BUILD='2026-12-17T17:22';
 (async()=>{
   try{
     const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
@@ -2300,11 +2300,14 @@ function whoIsActing(){ return (isViewingAs()&&actorName())||(P&&P.name)||'unkno
 function _stampCovered(prev,next){
   const who=actorName();
   if(!who||!Array.isArray(next))return next;
-  const old={}; (Array.isArray(prev)?prev:[]).forEach(r=>{ if(r&&typeof r==='object'&&r.id!=null)old[r.id]=JSON.stringify(r); });
+  // By content, not by id: some lists (the onboarding ticks) reuse one id
+  // across clients, so "same id" does not mean "same record". A record is
+  // carried along untouched exactly when an identical one was already there.
+  const old=new Set((Array.isArray(prev)?prev:[]).map(r=>JSON.stringify(r)));
   const at=new Date().toISOString();
   return next.map(r=>{
-    if(!r||typeof r!=='object'||r.id==null)return r;
-    if(old[r.id]===JSON.stringify(r))return r;
+    if(!r||typeof r!=='object'||Array.isArray(r))return r;
+    if(old.has(JSON.stringify(r)))return r;
     return Object.assign({},r,{byAccount:who,byAccountAt:at});
   });
 }
@@ -5563,6 +5566,7 @@ function renderTPRecent(){
     </div>
     <div style="font-size:12px;color:#6B655C;margin-top:2px;">${TP_ICONS[t.type]||'💬'} ${t.type}${tpAutoChip(t)}${t.contact?' · '+escHtml(t.contact):''}</div>
     ${t.notes?`<div style="font-size:12px;color:#8C857B;margin-top:2px;">${escHtml(t.notes)}</div>`:''}
+    ${loggedByLine(t)}
   </div>`).join('');
 }
 
@@ -5580,7 +5584,7 @@ function renderTouchpointHistory(){
       <td>${cm[t.clientId]||'—'}</td>
       <td style="white-space:nowrap;">${TP_ICONS[t.type]||'💬'} ${t.type}${tpAutoChip(t)}</td>
       <td style="color:#6B655C;font-size:12px;">${escHtml(t.contact||'—')}</td>
-      <td style="color:#8C857B;font-size:12px;max-width:200px;">${escHtml(t.notes||'—')}</td>
+      <td style="color:#8C857B;font-size:12px;max-width:200px;">${escHtml(t.notes||'—')}${loggedByLine(t)}</td>
       <td>${t.source==='auto'?'':`<button class="btn btn-sm btn-o" onclick="delTP('${t.id}')">✕</button>`}</td>
     </tr>`).join('')}
   </tbody></table>`;
@@ -9422,6 +9426,16 @@ function mergeCommsProfile(pid,data,cutoff){
   }
   cur.sort((a,b)=>(a.date||'')<(b.date||'')?-1:1);
 }
+/* WHO REALLY LOGGED IT (17 Dec 2026). A record saved from inside a
+   colleague's Hub carries byAccount, the person who was signed in; see
+   _stampCovered. Nothing showed it. This is the small muted line the V1
+   touchpoint lists print under such a row, and it prints nothing at all on
+   a record its own CSM saved. The V2 client page has its own copy of the
+   same words in redesign.js activityLines. */
+function loggedByLine(r){
+  const who=r&&String(r.byAccount||'').trim();
+  return who?`<div style="font-size:11px;color:#8C857B;margin-top:2px;">Logged by ${escHtml(who)}</div>`:'';
+}
 // Small chip renderers use next to auto touchpoint rows.
 function tpAutoChip(t){
   if(t.source!=='auto')return'';
@@ -10075,7 +10089,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
 try{ const cur=document.querySelector('.page.active'); TributeUsage.start({ app:'csm', getToken:()=>window.tributeKsfGate.getToken(), view:cur?_pageLabel(cur.id.replace(/^page-/,'')):'Home' }); }catch(e){}
 </script>
 
-<link rel="stylesheet" href="./redesign.css?v=ae3f112a">
+<link rel="stylesheet" href="./redesign.css?v=0b68f0c4">
 <link rel="stylesheet" href="./v2.css?v=90ba8325">
 <link rel="stylesheet" href="./v2-mobile.css?v=9b3cf4a3">
 <link rel="stylesheet" href="./guide.css?v=cc4ff549">
@@ -10083,14 +10097,14 @@ try{ const cur=document.querySelector('.page.active'); TributeUsage.start({ app:
 <link rel="stylesheet" href="./v2-metrics.css?v=5df14608">
 <link rel="stylesheet" href="./v2-sereview.css?v=9d61f880">
 <link rel="stylesheet" href="./v2-followups.css?v=7fe36028">
-<link rel="stylesheet" href="./v2-onboarding.css?v=3737cb03">
+<link rel="stylesheet" href="./v2-onboarding.css?v=4ac9e92d">
 <script src="./brand.js?v=e644f4fe"></script>
 <script src="./icons.js?v=b1158bce"></script>
 <script src="./bridge.js?v=0053954c"></script>
-<script src="./redesign.js?v=13128a27"></script>
+<script src="./redesign.js?v=2cf0c5e6"></script>
 <script src="./workflows.js?v=7bffabe3"></script>
 <script src="./router.js?v=a0c595d6"></script>
-<script src="./v2-onboarding.js?v=70c0d27b"></script>
+<script src="./v2-onboarding.js?v=7f6ee1aa"></script>
 <script src="./v2-policy.js?v=0c183ac6"></script>
 <script src="./v2-chrome.js?v=bbfc0602"></script>
 <script src="./v2-feedback.js?v=21363902"></script>

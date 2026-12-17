@@ -75,6 +75,13 @@ ok('the stamp leaves earlier names alone and passes through what is not a list o
   assert.strictEqual(w.stamp('old', 'a note'), 'a note');
   assert.deepStrictEqual(w.stamp([], ['x', 3]), ['x', 3]);
 });
+ok('the stamp goes by content, because some lists reuse one id across clients', () => {
+  const w = world('kristen', 'jada', { acctName: 'Kristen Mayhew' });
+  const prev = [{ id: 'tick1', clientId: 'a', done: true }, { id: 'tick1', clientId: 'b', done: true }];
+  const after = w.stamp(prev, [{ id: 'tick1', clientId: 'a', done: true }, { id: 'tick1', clientId: 'b', done: true }, { id: 'tick1', clientId: 'c', done: true }]);
+  assert.strictEqual(after[0].byAccount, undefined); assert.strictEqual(after[1].byAccount, undefined);
+  assert.strictEqual(after[2].byAccount, 'Kristen Mayhew');
+});
 ok('every profile save goes through the stamp while someone else\'s Hub is open', () => {
   const st = cut('function set(key,val){', 'function setStr(key,val){');
   assert(st.includes("if(typeof isViewingAs==='function'&&isViewingAs())val=_stampCovered(DATA.profiles[P.id][key],val);"));

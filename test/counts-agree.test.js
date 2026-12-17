@@ -40,8 +40,11 @@ for (const [label, p] of [['shipped', '../v2/redesign.js'],
      /function needsAction\(c\) \{\n\s*if \(pulseLevel\(c\) === 'red'\) return true;\n\s*if \(isOnHold\(c\)\) return false;\n\s*const e = exceptionFor\(c, true\);\n\s*if \(e && e\.tone === 'bad'\) return true;\n\s*return !!s30Risk\(c\);/.test(CODE));
   ok(label + ': an amber flag is a watch, so it lands in Due soon',
      /if \(pulseLevel\(c\) === 'amber'\) return true;/.test(CODE));
-  ok(label + ': a sorted flag is in neither',
-     /if \(c\.pulseAck\) return '';/.test(CODE));
+  /* 17 Dec 2026: "sorted" means sorted against THIS flag. An ack bound to an
+     older reason or level no longer hides the flag; see pulseAckStale and
+     courtney-dec15-batch2.test.js, which runs it. */
+  ok(label + ': a sorted flag is in neither, while the sort still describes the flag',
+     /if \(c\.pulseAck && !pulseAckReturns\(c\)\) return '';/.test(CODE));
   ok(label + ': green is stable and never a flag at all',
      /return \(l && l !== 'green'\) \? l : '';/.test(CODE));
   ok(label + ': the COUNT asks it', /attention: all\.filter\(needsAction\)\.length,/.test(CODE));

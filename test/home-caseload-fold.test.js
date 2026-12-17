@@ -22,8 +22,12 @@ ok('the shipped copy and the build source agree',
    own work and caseload health are now a RAIL beside the list rather than
    three full-width sections stacked below it. Stacked, a CSM scrolled past
    twenty-five rows to reach their own to-do list; hers fits a screen. */
-ok('visits, your work and caseload health are a rail, in that order',
-   /rail\.appendChild\(sNext\); rail\.appendChild\(sTools\); rail\.appendChild\(sCase\);/.test(CODE));
+/* 17 Dec 2026: two tickets took two of the three out. "I don't think we need
+   the little visit tab on the right" removed the visits block, and caseload
+   health moved to the top of Clients. The rail is the CSM's own work. */
+ok('the rail holds the CSM\'s own work, and neither visits nor caseload health',
+   /rail\.appendChild\(sTools\);/.test(CODE) &&
+   !/rail\.appendChild\(sNext\)/.test(CODE) && !/rail\.appendChild\(sCase\)/.test(CODE));
 ok('...and the rail is the right-hand column of Home',
    /const rail = sAttn\.querySelector\('\.rd-hr'\);/.test(CODE) &&
    /#rd-home-cols \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 320px;/.test(CSS));
@@ -51,31 +55,17 @@ ok('...with one heading style, shared with the list card',
 ok('...and a card inside a card loses its own frame, rather than boxing twice',
    /#rd-home-cols \.rd-hr \.card \{[\s\S]{0,120}border: 0;/.test(CSS));
 
-ok('caseload health is the folding one', /sCase\.classList\.add\('rd-sec-fold'\);/.test(CODE));
-ok('it is closed on arrival', /caseH\.setAttribute\('aria-expanded', 'false'\);/.test(CODE) &&
-   /\.rd-sec-fold:not\(\[data-open\]\) > \*:not\(\.rd-sec-h\) \{ display: none; \}/.test(CSS));
-ok('nothing but the heading shows while it is closed',
-   /:not\(\[data-open\]\) > \*:not\(\.rd-sec-h\)/.test(CSS));
-
-// A heading that hides things without looking like it does is worse than no
-// fold, so it says what is inside and shows a caret.
-ok('it says what is inside', /Tier mix, touch counts and visit compliance/.test(CODE));
-ok('and shows that it opens', /rd-fold-car/.test(CODE) && /\.rd-sec-fold\[data-open\][\s\S]{0,80}rotate\(90deg\)/.test(CSS));
-
-// Reachable without a mouse.
-ok('it is a button to a screen reader', /caseH\.setAttribute\('role', 'button'\)/.test(CODE));
-ok('it is focusable', /caseH\.setAttribute\('tabindex', '0'\)/.test(CODE));
-ok('Enter and Space open it', /ev\.key === 'Enter' \|\| ev\.key === ' '/.test(CODE));
-ok('aria-expanded tracks the state, not just the class',
-   /caseH\.setAttribute\('aria-expanded', open \? 'false' : 'true'\)/.test(CODE));
-ok('there is a visible focus ring', /\.rd-sec-fold > \.rd-sec-h:focus-visible/.test(CSS));
-
-// Behavioural: the toggle has to be symmetric, which an early version of this
-// pattern often is not.
-let openState = false;
-const toggle = () => { openState = !openState; return openState; };
-ok('it opens then closes rather than opening twice',
-   toggle() === true && toggle() === false && toggle() === true);
+/* THE FOLD IS GONE (17 Dec 2026). Everything this file used to assert about
+   it, closed on arrival, a caret, role=button, Enter and Space, was true of
+   a section that no longer folds: the ticket of 15 Dec asks for caseload
+   health to "live at the top of the page" on Clients, open. Asserting the
+   absence here so the fold cannot come back by accident; where the card went
+   and how it draws is in courtney-dec15-batch2.test.js. */
+ok('caseload health is not a folding section any more',
+   !/sCase\.classList\.add\('rd-sec-fold'\);/.test(CODE) &&
+   !/caseH\.setAttribute\('aria-expanded'/.test(CODE) &&
+   !/Tier mix, touch counts and visit compliance/.test(CODE));
+ok('...it is handed to the Clients page instead', /placeCaseload\(sCase\);/.test(CODE));
 
 console.log('\n' + (fail ? 'FAILED ' + fail : 'PASSED all ' + pass));
 process.exit(fail ? 1 : 0);

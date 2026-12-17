@@ -115,3 +115,15 @@
    because the client may be perfectly fine and simply unrecorded. */
 .obb-st.notstarted{background:#F1EEE8;color:#8C857B;}
 .obb-r.notstarted{border-left-color:#D8D2C8;}
+
+/* THE OFFBOARDING CHECKLIST, unfolded under its row on the board (17 Dec
+   2026). The rows inside are the onboarding checklist's own .ob-row, so the
+   two read as one design; this is only the panel they sit in. */
+.ob-off{padding:12px 14px 6px 16px;background:#FBFAF8;border-bottom:1px solid var(--row-line,#DDD6CC);
+  border-left:3px solid var(--med);}
+.ob-off .ob-head{margin-bottom:6px;}
+.ob-off .ob-sum{margin:0;}
+.ob-off .ob-row:last-child{border-bottom:0;}
+.obb-r.open{background:var(--row-hover,#EFE7DB);}
+.ob-off-draft{display:inline-block;margin-top:4px;padding:0;border:0;background:none;font:inherit;
+  font-size:11.5px;color:#7A3B12;text-decoration:underline;text-underline-offset:2px;cursor:pointer;}

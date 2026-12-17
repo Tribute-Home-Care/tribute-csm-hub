@@ -674,8 +674,83 @@
      the tab. An alarm that includes the things you were only asked to keep an
      eye on is an alarm people learn to ignore, which is the same failure as a
      count nobody trusts. */
+  /* A STALE SORT DOES NOT HIDE A NEW FLAG (ticket of 15 Dec; 17 Dec 2026):
+     "I feel like [a client] should be on high alert on [her CSM]'s page...
+     has had so many SEs and issues happen, I am not sure why it isn't
+     capturing that and reminding [the CSM] to keep tabs on her."
+
+     Pulse did rate her red, for three falls and a hospital stay. But in
+     October an OLDER flag on the same client had been sorted as Nothing
+     needed, and pulseLevel() below asked only "is there an ack", never "is
+     it an ack of THIS flag". So the old tick kept a new and different red
+     flag off Today's list, out of Need action, and off the Clients tab.
+
+     The test is the one the Hub already uses in two places (the V1 banner's
+     `live` and the Following up board's `stale`): an ack is bound to the
+     flag's reason code and level. NEVER the headline, which is AI prose
+     rewritten on every build and made every ack go stale overnight. An ack
+     written before forLevel existed does not test it. And with no Pulse
+     record loaded nothing is stale: not knowing whether a flag moved is not
+     the same as knowing that it did.
+
+     The ack is NOT deleted. The CSM sorts the row again, which rebinds it to
+     the flag as it is now. A live ack behaves exactly as before. */
+  function pulseAckStale(c) {
+    const a = c && c.pulseAck;
+    if (!a) return false;
+    const pp = pulseFor(c);
+    if (!pp) return false;
+    return a.forReason !== (pp.flagReason || '') ||
+      (a.forLevel !== undefined && a.forLevel !== (pp.level || ''));
+  }
+  /* NOT EVERY CHANGED FLAG COMES BACK (17 Dec 2026, measured before shipping).
+     Pulse's reason code moves between builds for the same situation. On the
+     live data that afternoon, treating every stale ack as unsorted would have
+     put 13 red and 3 amber clients back on one CSM's list at once and 24 on
+     another's: nearly everything they had sorted, which is the complaint that
+     led to the Following up board in the first place.
+
+     So a sorted client returns to the list only when one of these is true:
+       1. the flag got WORSE since it was sorted (amber then, red now), or
+       2. it is red, for a different reason, and it was sorted more than
+          PULSE_RESORT_DAYS ago. A month-old "nothing needed" should not be
+          answering for a red flag that is about something else.
+     Anything else that is merely stale keeps its "!" on the Following up
+     board and stays off the list, as before. Re-sorting rebinds the ack and
+     restarts the clock. */
+  const PULSE_RESORT_DAYS = 30;
+  const PULSE_RANK = { green: 0, amber: 1, red: 2 };
+  function pulseAckReturns(c) {
+    if (!pulseAckStale(c)) return false;
+    const a = c.pulseAck, pp = pulseFor(c), now = (pp && pp.level) || '';
+    if (now !== 'red' && now !== 'amber') return false;
+    if (a.forLevel && PULSE_RANK[now] > (PULSE_RANK[a.forLevel] === undefined ? 9 : PULSE_RANK[a.forLevel])) return true;
+    if (now !== 'red' || a.forReason === (pp.flagReason || '')) return false;
+    const t = a.at ? new Date(a.at).getTime() : NaN;
+    return isNaN(t) || (Date.now() - t) / 864e5 > PULSE_RESORT_DAYS;
+  }
+  /* The sentence the row and the banner carry, so nobody wonders why a client
+     they already sorted is back. Empty when the ack is live or there is none.
+     "you" only when it was this Hub's own CSM and it is their own sign-in;
+     a manager or a covering colleague reads the name instead. */
+  function pulseChangedNote(c) {
+    if (!pulseAckReturns(c)) return '';
+    const a = c.pulseAck;
+    let who = 'you';
+    try {
+      const me = String((A().profile || {}).name || '');
+      const other = typeof isViewingAs === 'function' && isViewingAs();
+      if (a.by && (other || (me && a.by !== me))) who = String(a.by).split(' ')[0];
+    } catch (e) {}
+    /* The layer's own short words, not ackLabel(): in the live Hub that
+       returns V1's "Aware, nothing needed right now", which does not sit in
+       this sentence. */
+    const w = ACK_WORDS[String(a.state || '')];
+    return 'Changed since ' + who + (w ? ' marked it ' + w : ' sorted it') +
+      (a.at ? ' on ' + fmtShort(a.at) : '');
+  }
   function pulseLevel(c) {
-    if (c.pulseAck) return '';                    // sorted is not unsorted
+    if (c.pulseAck && !pulseAckReturns(c)) return '';   // sorted is not unsorted
     const pp = pulseFor(c);
     const l = pp && pp.level;
     return (l && l !== 'green') ? l : '';
@@ -1607,6 +1682,10 @@
       });
     });
     ownClientsChrome(viewBar);
+    /* Caseload health sits above the heading that call has just made sure
+       of, and is redrawn with the list so the two cannot show different
+       days' numbers (17 Dec 2026). See placeCaseload. */
+    try { placeCaseload(); renderCaseloadHealth(); } catch (e) {}
 
     /* A client the filter has just excluded must not stay open beside the
        list. Switching market used to leave the previous client selected and
@@ -2397,6 +2476,7 @@
     mark($('.ph', page));
     mark($('#cm-legend', page));
     mark($('#rd-cl-head', page));     // the head the redesign draws
+    mark($('#rd-s-case', page));      // caseload health, above it since 17 Dec 2026
     mark($('#rd-views', page));       // the filter row
     // V1's original filter bar, found by a control still inside it rather
     // than by one the redesign has moved out.
@@ -2685,8 +2765,12 @@
      No technical logs. */
   function activityFor(c, snap) {
     const out = [];
+    /* `loggedBy` is who was really signed in when a record was saved from
+       inside a colleague's Hub (covering, 17 Dec 2026). index.html stamps it
+       as byAccount on every such write; nothing displayed it until now. */
     rowsFor('visits', c.id).forEach(function (v) {
-      out.push({ date: v.date, kind: 'Visit', text: v.type || 'Visit', party: 'visit', meta: v.by || '' }); });
+      out.push({ date: v.date, kind: 'Visit', text: v.type || 'Visit', party: 'visit', meta: v.by || '',
+                 loggedBy: v.byAccount || '' }); });
     /* WHO THE CONTACT WAS WITH, so the Activity filter can mean something.
        Courtney asked for All / Family / Caregiver / Visits (17 Nov). The
        touchpoint TYPE already carries it: CG-PREP and CG-CHK are the caregiver
@@ -2694,8 +2778,14 @@
        source rather than guessed from the label when it is rendered. */
     rowsFor('touchpoints', c.id).forEach(function (t) {
       const ty = String(t.type || '');
+      /* The id rides along so the row can open the whole record. Ticket of
+         15 Dec (17 Dec 2026): "eventually I'd love the option to click the
+         touch point and get a summary of what happened." The line itself
+         still shows sixty characters; the dialog shows all of it. */
       out.push({ date: t.date, kind: 'Touchpoint', text: t.type || 'Touchpoint',
                  party: /^CG-/i.test(ty) ? 'caregiver' : 'family',
+                 tpId: (t.id === undefined || t.id === null) ? '' : String(t.id),
+                 loggedBy: t.byAccount || '',
                  meta: String(t.note || t.notes || '').slice(0, 60) }); });
     rowsFor('checkins', c.id).forEach(function (x) {
       out.push({ date: x.date, kind: 'Care conversation', party: 'family',
@@ -2756,13 +2846,69 @@
     return out.filter(function (x) { return x.date; })
       .sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
   }
+  /* A TOUCHPOINT ROW IS A BUTTON (17 Dec 2026), so it can be reached and
+     pressed from the keyboard, and it opens openTouchpoint below. Every other
+     kind of row is the plain line it always was. "Logged by" appears only on
+     a record saved while covering, and stays quiet. */
   function activityLines(items) {
     return '<ol class="rd-tl">' + items.map(function (x) {
-      return '<li><span class="rd-tl-d">' + esc(fmtShort(x.date)) + '</span>' +
-        '<span class="rd-tl-b"><span class="rd-tl-k">' + esc(x.kind) + '</span>' +
+      const inner = '<span class="rd-tl-k">' + esc(x.kind) + '</span>' +
         '<span class="rd-tl-t">' + esc(x.text) + '</span>' +
-        (x.meta ? '<span class="rd-tl-m">' + esc(x.meta) + '</span>' : '') + '</span></li>';
+        (x.meta ? '<span class="rd-tl-m">' + esc(x.meta) + '</span>' : '') +
+        (x.loggedBy ? '<span class="rd-tl-by">Logged by ' + esc(x.loggedBy) + '</span>' : '');
+      return '<li><span class="rd-tl-d">' + esc(fmtShort(x.date)) + '</span>' +
+        (x.tpId
+          ? '<button type="button" class="rd-tl-b rd-tl-go" data-tp="' + esc(x.tpId) +
+            '" title="See what happened">' + inner + '</button>'
+          : '<span class="rd-tl-b">' + inner + '</span>') + '</li>';
     }).join('') + '</ol>';
+  }
+  /* WHAT HAPPENED, IN FULL. Only what the record holds: an automatic row
+     from email carries a summary and no subject or body, so the summary is
+     what is shown, labelled as one, and nothing is made up around it.
+
+     The time is printed only for an automatic row, where loggedAt is when
+     the call, email or text itself happened. On a hand-logged row loggedAt
+     is when somebody typed it up, which is a different fact and is labelled
+     as that. */
+  const TP_SOURCE = { call: 'the phone system', email: 'Outlook', text: 'text messages' };
+  function touchpointDetail(t) {
+    t = t || {};
+    const auto = isAutoTp(t);
+    const stamp = function (iso) {
+      const d = iso ? new Date(iso) : null;
+      if (!d || isNaN(d.getTime())) return '';
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' +
+        d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    };
+    const day = t.date
+      ? new Date(String(t.date).slice(0, 10) + 'T12:00:00')
+          .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+      : '';
+    const note = String(t.notes || t.note || '').trim();
+    const dir = t.dir === 'in' ? 'Incoming' : t.dir === 'out' ? 'Outgoing' : '';
+    return '<dl class="rd-kvs rd-tp-kvs">' +
+      kv('Type', t.type || 'Touchpoint') +
+      kv('When', (auto && stamp(t.loggedAt)) || day) +
+      kv('With', String(t.contact || '').trim()) +
+      kv('Direction', dir) +
+      kv('Source', auto ? 'Picked up automatically from ' + (TP_SOURCE[t.kind] || 'the sync')
+                        : 'Logged by hand in the Hub') +
+      kv('Written up', auto ? '' : stamp(t.loggedAt)) +
+      kv('Logged by', String(t.byAccount || '').trim()) +
+      '</dl>' +
+      '<section class="rd-rp-s rd-tp-note"><h4>' + (auto ? 'Summary' : 'Note') + '</h4>' +
+      (note ? '<p>' + esc(note) + '</p>'
+            : '<p class="rd-ws-quiet">' + (auto ? 'No summary was stored for this one.'
+                                                : 'No note was written for this one.') + '</p>') +
+      '</section>';
+  }
+  function openTouchpoint(c, id) {
+    const t = rowsFor('touchpoints', c.id).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!t) return;
+    rdDialog({ wide: true, width: 560,
+               title: (c.name || 'Client') + ' \u00b7 ' + (t.type || 'Touchpoint'),
+               html: touchpointDetail(t), cancel: 'Close', ok: '' });
   }
 
   /* ── the header ─────────────────────────────────────────────────────────
@@ -3007,6 +3153,10 @@
     });
     $$('[data-actf]', ws).forEach(function (b) {
       b.addEventListener('click', function () { _actFilter = b.dataset.actf; renderWorkspace(); });
+    });
+    // A touchpoint line opens the whole record (17 Dec 2026). See openTouchpoint.
+    $$('[data-tp]', ws).forEach(function (b) {
+      b.addEventListener('click', function () { openTouchpoint(c, b.dataset.tp); });
     });
     $$('[data-seq]', ws).forEach(function (b) {
       b.addEventListener('click', function () { selectClient(b.dataset.seq); });
@@ -5667,7 +5817,13 @@
   function wsPulseBanner(c, pp) {
     if (!pp || !pp.level || pp.level === 'green') return '';
     const tone = pp.level === 'red' ? 'bad' : 'warn';
-    const ack = c.pulseAck;
+    /* THE SAME RULE AS TODAY'S LIST (17 Dec 2026). When the flag has moved
+       under an old sort, Home lists the client again; a banner here still
+       reading "Nothing needed" with an Undo would contradict the row that
+       brought the CSM to this page. So a stale sort says that it changed and
+       offers the marks again. Marking it rebinds the sort to this flag. */
+    const changed = pulseChangedNote(c);
+    const ack = changed ? null : c.pulseAck;
     return '<div class="rd-pb ' + tone + '">' +
       '<div class="rd-pb-k">' + (pp.level === 'red' ? 'Needs attention' : 'Watch') + '</div>' +
       '<div class="rd-pb-b">' + pulseHeadline(pp.headline) +
@@ -5680,6 +5836,7 @@
           return e ? '<p class="rd-pb-esc">Escalate to ' + esc(e.name) +
             ' \u00b7 ' + esc(e.role) + '</p>' : '';
         })() +
+        (changed ? '<p class="rd-pb-chg">' + esc(changed) + '. Mark it again.</p>' : '') +
         (ack
           ? '<p class="rd-pb-ack">' + esc(ackLabel(ack.state)) +
             (ack.by ? ' &middot; ' + esc(ack.by) : '') +
@@ -6417,8 +6574,11 @@
              hi: hi, med: med, lo: lo, tiersSet: tiersSet, highNeed: highNeed };
   }
 
-  function renderCaseloadHealth() {
-    const el = $('#home-caseload');
+  /* `target` is where to draw (17 Dec 2026). Left out, it is V1's own
+     #home-caseload, which now lives at the top of the Clients page; see
+     placeCaseload. */
+  function renderCaseloadHealth(target) {
+    const el = target || $('#home-caseload');
     if (!el) return;
     /* V1'S FOUR STAT TILES COME OUT. They sat beside this card inside the same
        section, saying "In Onboarding 3" where every other count on the page
@@ -6446,17 +6606,15 @@
        inside updateHome and take the whole page down. */
     const g4 = $('#rd-s-case .g4');
     if (g4) {
-      let sink = document.getElementById('rd-v1-sink');
-      if (!sink) {
-        sink = document.createElement('div');
-        sink.id = 'rd-v1-sink';
-        sink.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(sink);
-      }
+      const sink = v1Sink();
       if (g4.parentElement !== sink) sink.appendChild(g4);
       g4.hidden = true;
     }
     const h = caseloadHealth();
+    /* An empty caseload must not leave a titled, empty box at the top of
+       Clients (17 Dec 2026): the heading goes with the pills. */
+    const box = el.closest ? el.closest('#rd-s-case') : null;
+    if (box) box.hidden = !h;
     if (!h) { el.style.display = 'none'; return; }
     el.style.display = '';
 
@@ -6522,6 +6680,47 @@
     el.innerHTML = '<div class="rd-ch">' + parts.filter(Boolean).join('') + '</div>' +
       (notes.length ? '<div class="rd-ch-notes">' +
         notes.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</div>' : '');
+  }
+
+  /* CASELOAD HEALTH LIVES AT THE TOP OF CLIENTS (ticket of 15 Dec; 17 Dec
+     2026): "Can we pull this caseload health box into the 'Clients' page and
+     have it live at the top of the page, and then have their client
+     information underneath it?"
+
+     That reverses the 17 Nov instruction that it was manager information,
+     which is why it had been one closed line at the bottom of Home's rail.
+     It is now open, full width, above the Clients heading, and gone from
+     Home.
+
+     The SECTION is moved rather than rebuilt. It still holds V1's own
+     #home-caseload, so V1's updateHome keeps repainting it through the
+     wrapper below and the V1 fallback still has somewhere to draw. Called on
+     every Clients render, because the heading it sits above is created by
+     that render and the order has to survive it.
+
+     With no Clients page to hold it, it goes to the hidden sink instead of
+     being left out of the document: index.html writes #s-high and #s-visits
+     with no null guard, and those tiles ride inside this section until the
+     first paint moves them. */
+  function v1Sink() {
+    let sink = document.getElementById('rd-v1-sink');
+    if (!sink) {
+      sink = document.createElement('div');
+      sink.id = 'rd-v1-sink';
+      sink.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(sink);
+    }
+    return sink;
+  }
+  function placeCaseload(sec) {
+    sec = sec || document.getElementById('rd-s-case');
+    if (!sec) return;
+    const page = document.getElementById('page-clients');
+    if (!page) { if (sec.parentNode !== v1Sink()) v1Sink().appendChild(sec); return; }
+    const head = document.getElementById('rd-cl-head');
+    const before = (head && head.parentNode === page) ? head : page.firstChild;
+    if (before === sec || (sec.parentNode === page && sec.nextSibling === before)) return;
+    page.insertBefore(sec, before);
   }
 
   /* V1 owns the element and repaints it, so the layer takes the function
@@ -6672,11 +6871,19 @@
     // Today first, because the question a CSM opens the Hub with is "what is
     // happening today", not "how is my caseload trending". The numbers still
     // come, under Caseload health, where they inform rather than greet.
-    const sNext = sec('rd-s-next', 'Visits', 'Next 7 days');
+    /* THE VISITS BLOCK IS OUT OF THE RAIL (ticket of 15 Dec; 17 Dec 2026):
+       "I don't think we need the little visit tab on the right." It was
+       "Visits / Next 7 days", first in the rail, so the CSM's own to-do list
+       started below it. "Your work" leads the rail now. renderComingUp
+       returns at once when #rd-next is not on the page, so nothing else has
+       to know. */
     const sCase = sec('rd-s-case', 'Caseload health');
     const sTools = sec('rd-s-tools', 'Your work');
     sTools.className = 'rd-sec quiet';
-    /* CASELOAD HEALTH GOES TO THE BOTTOM, CLOSED.
+    /* SUPERSEDED 17 Dec 2026, kept for the history: caseload health is at
+       the top of Clients now, open. See placeCaseload.
+
+       CASELOAD HEALTH GOES TO THE BOTTOM, CLOSED.
        Courtney, 17 Nov: "Caseload health is manager information. CSMs don't
        need tier mix and touch counts every morning." Her layout has it as one
        line at the bottom, closed by default.
@@ -6686,39 +6893,24 @@
        she found, because High touch and the 30-day touch count were only ever
        confusing next to High Need and the compliance figure. */
     if (ph && ph.nextSibling) page.insertBefore(sAttn, ph.nextSibling); else page.appendChild(sAttn);
-    /* The rail, in her order: visits, then the CSM's own work, then caseload
-       health last and closed. */
+    /* The rail is the CSM's own work and nothing else (17 Dec 2026). Visits
+       came out of it and caseload health moved to Clients; both tickets are
+       quoted above and at placeCaseload. */
     const rail = sAttn.querySelector('.rd-hr');
-    rail.appendChild(sNext); rail.appendChild(sTools); rail.appendChild(sCase);
-    sCase.classList.add('rd-sec-fold');
-    if (upcoming) sNext.appendChild(upcoming);
-    sNext.insertAdjacentHTML('beforeend', '<div class="card" id="rd-next"></div>');
+    rail.appendChild(sTools);
+    /* V1's own "Upcoming visits" card sits inside the grid that becomes Your
+       work, so leaving it where it was would have put the block straight
+       back, one section lower. It goes to the sink, whose parent is
+       display:none, because V1 still writes into it and sets it to
+       display:block whenever Viv has upcoming visits. */
+    if (upcoming) v1Sink().appendChild(upcoming);
     if (stats) sCase.appendChild(stats);
     if (caseload) sCase.appendChild(caseload);
     if (drill) sCase.appendChild(drill);
     if (grid) sTools.appendChild(grid);
-
-    /* The fold itself. Closed on arrival, opens on the heading, and says so:
-       a heading that hides things without looking like it does is worse than
-       no fold at all. */
-    const caseH = sCase.querySelector('.rd-sec-h');
-    if (caseH) {
-      caseH.setAttribute('role', 'button');
-      caseH.setAttribute('tabindex', '0');
-      caseH.setAttribute('aria-expanded', 'false');
-      caseH.insertAdjacentHTML('beforeend',
-        '<span class="rd-fold-hint">Tier mix, touch counts and visit compliance</span>' +
-        '<span class="rd-fold-car" aria-hidden="true">›</span>');
-      const toggle = function () {
-        const open = sCase.hasAttribute('data-open');
-        if (open) sCase.removeAttribute('data-open'); else sCase.setAttribute('data-open', '1');
-        caseH.setAttribute('aria-expanded', open ? 'false' : 'true');
-      };
-      caseH.addEventListener('click', toggle);
-      caseH.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(); }
-      });
-    }
+    /* Open, with no fold: she asked for it to live at the top of Clients,
+       not to be one more thing to click. */
+    placeCaseload(sCase);
     page.dataset.rd = '1';
   }
 
@@ -7173,6 +7365,9 @@
                    owner: pulseOwner(pp, lab), tell: pulseTell(pp, lab),
                    bucket: lvl === 'red' ? 'action' : 'watch',
                    cid: c.id, name: c.name,
+                   /* Back on the list because the flag moved under an old
+                      sort (17 Dec 2026). See pulseAckStale. */
+                   changed: pulseChangedNote(c),
                    why: pulseFirst(pp.headline),
                    step: (pp && pp.card && pp.card.recommendedAction)
                      ? shortStep(pp.card.recommendedAction) : 'Read the Pulse and sort it',
@@ -7509,7 +7704,7 @@
     const key = _todayFilter + '|' + _todayAll + '|' + rows.length + '|' + quietN + '|' +
       shown.map(function (r) {
         return [r.cid, r.name, r.tone, r.kind, r.why, r.step, r.s30, r.tier,
-                r.owner, r.tell, r.isPulse].join('\u0001');
+                r.owner, r.tell, r.isPulse, r.changed || ''].join('\u0001');
       }).join('\u0002');
     if (key === _todayKey) return;
     _todayKey = key;
@@ -7561,6 +7756,9 @@
                  with the owner chip below it. A dash is not worth a line, so
                  nothing is written when there is nobody to tell. */
               '<td class="rd-td-w"><div class="rd-c2" title="' + esc(r.why) + '">' + why + '</div>' +
+                /* Said plainly, so a client already sorted once does not
+                   look like a mistake when they come back (17 Dec 2026). */
+                (r.changed ? '<div class="rd-td-chg">' + esc(r.changed) + '</div>' : '') +
                 /* Courtney, 1 Dec: "if the CSM wants to read more about the AI
                    summary about why the client needs attention, it opens to a
                    wider box for them." The row is two clamped lines and Open

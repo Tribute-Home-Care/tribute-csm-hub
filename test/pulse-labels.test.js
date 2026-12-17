@@ -216,7 +216,7 @@ ok('...while a cadence row goes to rowAck instead, not to both',
 ok('...so triage never opens a blocking prompt',
    /blocking\s+prompt in the middle of it is how the gesture stops being used/.test(SRC));
 ok('the new cells are in the repaint key, or a sort would not show',
-   /r\.owner, r\.tell, r\.isPulse\]\.join/.test(CODE));
+   /r\.owner, r\.tell, r\.isPulse, r\.changed \|\| ''\]\.join/.test(CODE));
 
 console.log('\n' + (fail ? 'FAILED ' + fail : 'PASSED all ' + pass));
 process.exit(fail ? 1 : 0);

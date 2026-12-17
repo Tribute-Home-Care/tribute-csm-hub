@@ -4096,3 +4096,48 @@ input.ob-cb:disabled { opacity: .5; cursor: not-allowed; }
   #rd-home-cols > .rd-hr { grid-column: 2; grid-row: 1 / span 2; }
   #rd-home-cols > #rd-s-fup { grid-column: 1; grid-row: 2; }
 }
+
+
+/* ── 17 Dec 2026, second batch of staff feedback ─────────────────────────── */
+
+/* Today's list: a client who was sorted once and is back because the Pulse
+   flag changed says so under the reason, in the row's own quiet type. */
+.rd-td-chg { margin-top: 3px; font-size: 12.5px; line-height: 1.4; color: #92580B; }
+/* The same sentence on the client's Pulse banner. */
+.rd-pb-chg { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+
+/* Caseload health at the top of Clients. "Can we pull this caseload health
+   box into the Clients page and have it live at the top of the page." It
+   was styled for a 320px rail on Home: two columns of pills, a rule above
+   it and the rail's card frame. Full width it is one card, with as many
+   pills across as fit, and the same small-caps heading the Home cards use. */
+#page-clients > #rd-s-case {
+  margin: 0 0 16px; padding: 13px 15px 14px;
+  background: var(--card, #FFFDFA); border: 1px solid var(--line); border-radius: 12px;
+}
+#page-clients > #rd-s-case > .rd-sec-h { margin: 0 0 9px; }
+#page-clients > #rd-s-case > .rd-sec-h h3 {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--ink-3); margin: 0;
+}
+#page-clients > #rd-s-case #home-caseload {
+  border-top: 0 !important; padding: 0 !important; margin: 0 !important;
+}
+#page-clients > #rd-s-case .rd-ch { grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); }
+#page-clients > #rd-s-case[hidden] { display: none; }
+
+/* A touchpoint on the Activity tab is a button that opens the whole record.
+   It keeps the look of the line it replaced; the arrow and the underline on
+   hover are what say it can be pressed. */
+.rd-tl-go {
+  display: block; width: 100%; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 4px;
+}
+.rd-tl-go .rd-tl-t::after { content: " \203A"; color: var(--ink-3); }
+.rd-tl-go:hover .rd-tl-t { text-decoration: underline; text-underline-offset: 3px; }
+.rd-tl-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* Who really saved it, when that was a colleague covering. */
+.rd-tl-by { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+/* The touchpoint dialog: the note keeps the line breaks it was typed with. */
+.rd-tp-kvs { margin: 2px 0 14px; }
+.rd-tp-note p { white-space: pre-line; overflow-wrap: anywhere; }
