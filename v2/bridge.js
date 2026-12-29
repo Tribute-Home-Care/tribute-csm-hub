@@ -140,6 +140,16 @@
   // roster for one assertion without reaching into the application. Nothing
   // in the redesign layer reads or writes it, and it does not transfer.
   const app = { fn: fn, missingHelpers: missing, brokenReaders: brokenReaders, __override: {} };
+  /* WHO IS SIGNED IN, on the app itself and not only under app.fn (29 Dec
+     2026). Daily Metrics, Exception Review and the PTO page all ask
+     `app.profileForAccount(app.account)` to see whether the person signed in
+     is the page's owner. It was only ever placed under app.fn, so that test
+     found no function and answered "not allowed" for everyone who is not an
+     admin. Admins pass an earlier check, which is why nobody building it saw
+     the pages go missing for the one person they were made for. */
+  ['profileForAccount', 'accountIsManager'].forEach((name) => {
+    app[name] = function () { return fn[name].apply(null, arguments); };
+  });
   Object.keys(READERS).forEach((k) => {
     Object.defineProperty(app, k, {
       get: function () {
