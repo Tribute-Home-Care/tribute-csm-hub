@@ -28,7 +28,7 @@
 
   var PAGE_ID = 'page-sereview';
   var S = { loading: false, scanning: false, err: null, data: null, tab: 'flags',
-            q: '', market: '', csm: '', kind: '', open: {}, busy: {}, pick: {}, confirm: {}, types: null };
+            q: '', market: '', csm: '', by: '', kind: '', open: {}, busy: {}, pick: {}, confirm: {}, types: null };
 
   function A() { return window.TributeApp || {}; }
   function api() { var a = A(); return (typeof a.vivProxy === 'string' && a.vivProxy) || ''; }
@@ -183,8 +183,9 @@
     return list.filter(function (x) {
       if (S.market && (x.market || '') !== S.market) return false;
       if (S.csm && (x.csm || '') !== S.csm) return false;
+      if (S.by && (x.enteredBy || '') !== S.by) return false;
       if (!q) return true;
-      return [x.client, x.csm, x.market, (x.types || []).join(' '), x.narrative, x.summary, x.subject, x.num]
+      return [x.client, x.csm, x.enteredBy, x.market, (x.types || []).join(' '), x.narrative, x.summary, x.subject, x.num]
         .join(' ').toLowerCase().indexOf(q) > -1;
     });
   }
@@ -193,18 +194,46 @@
   function meta(x) {
     return '<span class="xr-meta">' + esc(x.date || '') +
       (x.num ? ' · #' + esc(x.num) : '') +
-      (x.csm ? ' · ' + esc(x.csm) : ' · no CSM on file') +
       (x.market ? ' · ' + esc(x.market) : '') +
       (x.status ? ' · ' + esc(x.status) : '') + '</span>';
   }
-  function reading(ai) {
-    if (!ai) return '<p class="xr-read xr-unread">Not read yet.</p>';
+  /* Who to talk to about it. "Entered by" is the person who filed the
+     exception in Viv and chose its type, which is who Courtney coaches. It is
+     not the client's CSM and not the person the exception is assigned to;
+     those are named separately so the three are never mistaken for each other. */
+  function people(x) {
+    var known = Object.prototype.hasOwnProperty.call(x, 'enteredBy');
+    return '<p class="xr-who">' +
+      (known ? '<span><i>Entered by</i> <b>' + esc(x.enteredBy || 'not recorded in Viv') + '</b>' +
+        (x.enteredBy && x.enteredByRole ? ' (' + esc(x.enteredByRole) + ')' : '') + '</span>' : '') +
+      (x.assignedTo && x.assignedTo !== x.enteredBy ? '<span><i>Assigned to</i> ' + esc(x.assignedTo) + '</span>' : '') +
+      '<span><i>Client\u2019s CSM</i> ' + esc(x.csm || 'none on file') + '</span></p>';
+  }
+  /* What the card says the AI would change it to. Courtney, 31 December: "just
+     give me the full SE, what it was labeled, and what AI thinks it should
+     change to". So the answer is one plain line, and when the reading names
+     no type the card says that instead of leaving the line out. */
+  function aiType(x) {
+    var ai = x.ai;
+    if (!ai) return { text: 'Not read yet', none: true };
+    var sug = ai.suggestedTypes || [], cur = x.types || [];
+    if (sug.length && sug.every(function (t) { return cur.indexOf(t) >= 0; })) return { text: 'Keep it as it is', none: true };
+    if (sug.length) return { html: sug.map(esc).join(' <i>or</i> ') };
+    return { text: 'No type named. Reads as ' + String(NATURE[ai.nature] || ai.nature || 'unclear').toLowerCase() +
+      (WHO[ai.complainant] ? ' from ' + WHO[ai.complainant] : ''), none: true };
+  }
+  function compare(x) {
+    var a = aiType(x);
+    return '<div class="xr-cmp">' +
+      '<div class="xr-side"><span>Labeled in Viv</span><b>' + ((x.types || []).map(esc).join(', ') || 'No type') + '</b></div>' +
+      '<div class="xr-side xr-side-ai' + (a.none ? ' is-none' : '') + '"><span>AI thinks it should be</span><b>' +
+      (a.html || esc(a.text)) + '</b></div></div>';
+  }
+  function why(ai) {
+    if (!ai) return '';
     var who = WHO[ai.complainant] ? ' from ' + WHO[ai.complainant] : '';
     return '<p class="xr-read"><span class="xr-nat xr-nat-' + esc(ai.nature) + '">' + esc(NATURE[ai.nature] || ai.nature) + who + '</span>' +
-      '<span class="xr-conf">' + esc(ai.confidence) + ' confidence</span> ' + esc(ai.reason || '') + '</p>' +
-      (ai.suggestedTypes && ai.suggestedTypes.length
-        ? '<p class="xr-sugg">Suggested type: <b>' + ai.suggestedTypes.map(esc).join('</b> or <b>') + '</b></p>' : '') +
-      (ai.quote ? '<p class="xr-q">\u201C' + esc(ai.quote) + '\u201D</p>' : '');
+      '<span class="xr-conf">' + esc(ai.confidence) + ' confidence</span> ' + esc(ai.reason || '') + '</p>';
   }
   function actions(key, opts) {
     var d = decisionOf(key);
@@ -219,21 +248,37 @@
         '" data-key="' + esc(key) + '"' + busy + '>' + esc(o[1]) + '</button>';
     }).join('') + '</div>';
   }
-  function narrative(x) {
-    var k = 'n:' + x.id; var open = !!S.open[k];
-    return '<button type="button" class="xr-more" data-tog="' + esc(k) + '">' + I(open ? 'chevronDown' : 'chevron') +
-      (open ? 'Hide' : 'Read') + ' the full exception</button>' +
-      (open ? '<div class="xr-narr"><p><b>Narrative</b> ' + esc(x.narrative || '(empty)') + '</p>' +
-        (x.resolution ? '<p><b>Resolution</b> ' + esc(x.resolution) + '</p>' : '') +
-        (x.caregivers && x.caregivers.length ? '<p><b>Caregivers</b> ' + x.caregivers.map(esc).join(', ') + '</p>' : '') +
-        (x.ai && x.ai.checks && x.ai.checks.length ? '<p class="xr-checks">Checks: ' + x.ai.checks.map(esc).join('; ') + '</p>' : '') +
-        '</div>' : '');
+  /* The server sends at most this much of each field (the second number
+     once the API that sends more is live). When a field arrives
+     at the limit the card says it was cut, so "the full exception" is never
+     claimed for a record that is longer in Viv. */
+  var NARR_MAX = [2000, 6000], RES_MAX = [800, 3000];
+  /* The sentence the reading rests on is marked where it sits in the record.
+     If it cannot be found there it is shown on its own line instead. */
+  function marked(text, quote) {
+    var t = String(text || ''), q = String(quote || '');
+    var i = q ? t.indexOf(q) : -1;
+    if (i < 0) return { html: esc(t), hit: false };
+    return { html: esc(t.slice(0, i)) + '<mark>' + esc(q) + '</mark>' + esc(t.slice(i + q.length)), hit: true };
+  }
+  /* The whole exception, always open: narrative, resolution, caregivers. */
+  function record(x) {
+    var q = (x.ai && x.ai.quote) || '';
+    var n = marked(x.narrative, q);
+    var r = marked(x.resolution, n.hit ? '' : q);
+    var cut = NARR_MAX.indexOf(String(x.narrative || '').length) >= 0 || RES_MAX.indexOf(String(x.resolution || '').length) >= 0;
+    return '<div class="xr-narr"><p class="xr-lbl">What was written</p><p>' + (x.narrative ? n.html : '(nothing written)') + '</p>' +
+      (x.resolution ? '<p class="xr-lbl">Resolution</p><p>' + r.html + '</p>' : '') +
+      (x.caregivers && x.caregivers.length ? '<p class="xr-lbl">Caregivers</p><p>' + x.caregivers.map(esc).join(', ') + '</p>' : '') +
+      (cut ? '<p class="xr-checks">This one is long and is cut short here. The rest is in Viv' + (x.num ? ' under #' + esc(x.num) : '') + '.</p>' : '') +
+      (x.ai && x.ai.checks && x.ai.checks.length ? '<p class="xr-checks">Checks: ' + x.ai.checks.map(esc).join('; ') + '</p>' : '') +
+      '</div>' +
+      (q && !n.hit && !r.hit ? '<p class="xr-q">\u201C' + esc(q) + '\u201D</p>' : '');
   }
   function exCard(x) {
     return '<li class="xr-card' + (decisionOf('se:' + x.id) ? ' is-done' : '') + '">' +
-      '<div class="xr-head"><b>' + esc(x.client) + '</b>' + meta(x) + '</div>' +
-      '<p class="xr-typed">Filed as <b>' + (x.types || []).map(esc).join('</b>, <b>') + '</b></p>' +
-      reading(x.ai) + narrative(x) + fixer(x) + '</li>';
+      '<div class="xr-head"><b>' + esc(x.client) + '</b>' + meta(x) + '</div>' + people(x) +
+      record(x) + compare(x) + why(x.ai) + fixer(x) + '</li>';
   }
   function isClinical(t) { return !!(S.types && S.types.clinical.indexOf(t) >= 0); }
   function pickOf(x) {
@@ -326,12 +371,12 @@
   function allTab(d) {
     var list = filtered(d.exceptions || []);
     var shown = list.slice(0, S.open.allMore ? list.length : 150);
-    return '<div class="card xr-all"><table class="xr-t"><thead><tr><th>Date</th><th>Client</th><th>CSM</th>' +
+    return '<div class="card xr-all"><table class="xr-t"><thead><tr><th>Date</th><th>Client</th><th>Entered by</th>' +
       '<th>Filed as</th><th>Reads as</th><th></th></tr></thead><tbody>' +
       shown.map(function (x) {
         var k = 'r:' + x.id, open = !!S.open[k];
         return '<tr class="' + (x.flag ? 'is-flag' : '') + '" data-tog="' + esc(k) + '"><td>' + esc(x.date) + '</td><td>' + esc(x.client) +
-          '</td><td>' + esc(x.csm || '') + '</td><td>' + (x.types || []).map(esc).join('<br>') + '</td><td>' +
+          '</td><td>' + esc(x.enteredBy || '') + '</td><td>' + (x.types || []).map(esc).join('<br>') + '</td><td>' +
           (x.ai ? esc(NATURE[x.ai.nature] || '') : '<i>not read</i>') + '</td><td>' +
           (x.flag ? '<span class="xr-flag">' + esc(x.flagLabel) + '</span>' : '') + '</td></tr>' +
           (open ? '<tr class="xr-exp"><td colspan="6"><ul class="xr-list">' + exCard(x) + '</ul></td></tr>' : '');
@@ -377,15 +422,17 @@
       (d.unread ? stat(d.unread, 'not read yet', 'the next read continues where this one stopped') : '') +
       '</div>';
 
-    var markets = {}, csms = {};
-    (d.exceptions || []).forEach(function (x) { if (x.market) markets[x.market] = 1; if (x.csm) csms[x.csm] = 1; });
+    var markets = {}, csms = {}, bys = {};
+    (d.exceptions || []).forEach(function (x) { if (x.market) markets[x.market] = 1; if (x.csm) csms[x.csm] = 1;
+      if (x.enteredBy) bys[x.enteredBy] = 1; });
     (d.heard || []).forEach(function (x) { if (x.csm) csms[x.csm] = 1; });
     o += '<div class="xr-bar">' +
       '<div class="xr-tabs" role="tablist">' +
       tab('flags', 'Needs a look', openFlags) + tab('heard', 'Heard, not filed', openHeard) + tab('all', 'All exceptions', d.clientRows) +
       '</div><div class="xr-filters">' +
       '<input type="search" class="xr-search" placeholder="Search client, CSM, text" value="' + esc(S.q) + '">' +
-      sel('market', 'All markets', Object.keys(markets).sort()) + sel('csm', 'All CSMs', Object.keys(csms).sort()) +
+      sel('market', 'All markets', Object.keys(markets).sort()) + (S.tab !== 'heard' && Object.keys(bys).length ? sel('by', 'Entered by anyone', Object.keys(bys).sort()) : '') +
+      sel('csm', 'Any client\u2019s CSM', Object.keys(csms).sort()) +
       (S.tab === 'flags' ? sel('kind', 'All flags', FLAG_ORDER, FLAG_TITLE) : '') +
       '<label class="xr-chk"><input type="checkbox" data-a="done"' + (S.open.showDone ? ' checked' : '') + '> Show decided</label>' +
       '<button type="button" class="btn btn-o btn-sm" data-a="refresh"' + (S.loading ? ' disabled' : '') + '>' + (S.loading ? 'Reading…' : 'Re-read') + '</button>' +

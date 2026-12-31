@@ -58,6 +58,10 @@
 .xr-more { background: none; border: 0; padding: 0; color: var(--muted); font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
 .xr-narr { font-size: 13px; color: var(--ink-2); line-height: 1.6; background: var(--card, #fff); border: 1px solid var(--line-soft); border-radius: 8px; padding: var(--s2) var(--s3); white-space: pre-wrap; }
 .xr-narr p { margin: 0 0 6px; }
+.xr-narr p:last-child { margin-bottom: 0; }
+.xr-narr .xr-lbl { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); margin: 8px 0 2px; }
+.xr-narr .xr-lbl:first-child { margin-top: 0; }
+.xr-narr mark { background: var(--orange-soft); color: var(--ink); padding: 1px 2px; border-radius: 3px; }
 .xr-checks { color: var(--muted); font-size: 12px; }
 .xr-act { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: 2px; }
 .xr-done { font-size: 12px; color: var(--lo); }
@@ -91,3 +95,22 @@
 .xr-confirm { background: var(--line-soft); border-radius: 8px; padding: 8px 10px; }
 .xr-confirm span { font-size: 13px; color: var(--ink); flex: 1 1 260px; line-height: 1.5; }
 @media (max-width: 640px) { .xr-fixsel { max-width: 100%; flex: 1 1 100%; } }
+
+/* The three things a reviewer needs, in order: what was written (above), what
+   it was labeled, and what the AI would change it to. Side by side so the
+   two labels can be compared at a glance; stacked on a phone. */
+.xr-cmp { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.xr-side { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.xr-side span { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.xr-side b { font-size: 14px; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
+.xr-side b i { font-weight: 400; color: var(--muted); }
+.xr-side-ai { border-color: var(--orange); background: var(--orange-soft); }
+.xr-side-ai.is-none { border-color: var(--line); background: transparent; }
+.xr-side-ai.is-none b { font-weight: 500; color: var(--ink-2); }
+@media (max-width: 640px) { .xr-cmp { grid-template-columns: 1fr; } }
+
+/* Who entered it, who it is assigned to, whose client it is: three people,
+   labelled, with the one to coach in bold. */
+.xr-who { margin: 0; font-size: 13px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.xr-who i { font-style: normal; color: var(--muted); font-size: 12px; }
+.xr-who b { color: var(--ink); }
